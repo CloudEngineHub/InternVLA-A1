@@ -43,6 +43,9 @@ class DatasetConfig(draccus.ChoiceRegistry, abc.ABC):
     video_backend: str = field(default_factory=get_safe_default_codec)
     streaming: bool = False
     dist_loading: bool = False
+    # Repo-to-rank assignment under dist_loading: "lpt" balances whole repos by frame count; "weighted"
+    # replicates large repos and groups small ones so every rank samples the global repo weights.
+    dist_loading_strategy: str = "lpt"
     buffer_size: int = 1024
     action_mode: str = "abs"  # abs | delta
     repack_transforms: TransformGroup = field(default_factory=TransformGroup)
@@ -51,6 +54,11 @@ class DatasetConfig(draccus.ChoiceRegistry, abc.ABC):
 
     def __post_init__(self):
         assert self.action_mode in ['abs', 'delta'], "Either abs or delta for 'action_type'. "
+        assert self.dist_loading_strategy in ["lpt", "weighted"], "Either lpt or weighted for 'dist_loading_strategy'."
+
+    @property
+    def type(self) -> str:
+        return self.get_choice_name(self.__class__)
 
 
 @dataclass

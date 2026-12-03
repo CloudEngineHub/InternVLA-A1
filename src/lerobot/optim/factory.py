@@ -19,6 +19,7 @@ from torch.optim import Optimizer
 from torch.optim.lr_scheduler import LRScheduler
 
 from lerobot.configs.train import TrainPipelineConfig
+from lerobot.optim.optimizers import MuonAdamWConfig
 from lerobot.policies.pretrained import PreTrainedPolicy
 
 
@@ -34,7 +35,10 @@ def make_optimizer_and_scheduler(
     Returns:
         tuple[Optimizer, LRScheduler | None]: The couple (Optimizer, Scheduler). Scheduler can be `None`.
     """
-    params = policy.get_optim_params() if cfg.use_policy_training_preset else policy.parameters()
-    optimizer = cfg.optimizer.build(params)
+    if isinstance(cfg.optimizer, MuonAdamWConfig):
+        optimizer = cfg.optimizer.build(policy)  # splits parameters by module path
+    else:
+        params = policy.get_optim_params() if cfg.use_policy_training_preset else policy.parameters()
+        optimizer = cfg.optimizer.build(params)
     lr_scheduler = cfg.scheduler.build(optimizer, cfg.steps) if cfg.scheduler is not None else None
     return optimizer, lr_scheduler

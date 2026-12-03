@@ -32,4 +32,5 @@ image_mapping:
   video.overlook_camera_view: observation.images.image0
   video.left_camera_view: observation.images.image1
   video.right_camera_view: observation.images.image2
+  video.top_camera_view: observation.images.image3   # read only with max_num_views >= 4
 description: "Ebench lift2 robot"

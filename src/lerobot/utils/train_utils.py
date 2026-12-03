@@ -15,6 +15,11 @@
 # limitations under the License.
 from pathlib import Path
 
+import torch
+from accelerate import Accelerator
+from accelerate.utils import find_tied_parameters
+from huggingface_hub.constants import SAFETENSORS_SINGLE_FILE
+from safetensors.torch import save_file
 from torch.optim import Optimizer
 from torch.optim.lr_scheduler import LRScheduler
 
@@ -158,3 +163,56 @@ def load_training_state(
         scheduler = load_scheduler_state(scheduler, training_state_dir)
 
     return step, optimizer, scheduler
+
+
+def save_deepspeed_checkpoint(
+    checkpoint_dir: Path,
+    step: int,
+    cfg: TrainPipelineConfig,
+    policy: PreTrainedPolicy,
+    accelerator: Accelerator,
+    data_stats: dict | None = None,
+    export_dtypes: dict[str, torch.dtype] | None = None,
+) -> None:
+    """Save a resumable DeepSpeed ZeRO2 state plus one portable ``pretrained_model`` (every rank must enter).
+
+    ZeRO2 keeps complete parameters on every rank, so rank zero exports the model alone, in the dtypes the
+    policy had before DeepSpeed cast it to BF16 (``export_dtypes``).
+    """
+    pretrained_dir = checkpoint_dir / PRETRAINED_MODEL_DIR
+    training_state_dir = checkpoint_dir / TRAINING_STATE_DIR
+    if accelerator.is_main_process:
+        state_dict = accelerator.get_state_dict(policy)
+        if export_dtypes is not None:
+            state_dict = {
+                name: tensor.to(export_dtypes.get(name, tensor.dtype)) if tensor.is_floating_point() else tensor
+                for name, tensor in state_dict.items()
+            }
+        # Tied weights (Qwen's embedding / lm_head) are stored once, under the sorted-first name.
+        metadata = {}
+        for group in find_tied_parameters(accelerator.unwrap_model(policy)):
+            kept, *dropped = sorted(group)
+            for name in dropped:
+                metadata[name] = kept
+                state_dict.pop(name, None)
+        pretrained_dir.mkdir(parents=True, exist_ok=True)
+        save_file(
+            {name: tensor.contiguous() for name, tensor in state_dict.items()},
+            str(pretrained_dir / SAFETENSORS_SINGLE_FILE),
+            metadata=metadata or None,
+        )
+        accelerator.unwrap_model(policy).config._save_pretrained(pretrained_dir)
+        cfg.save_pretrained(pretrained_dir)
+        if data_stats is not None:
+            write_json(serialize_dict(data_stats), pretrained_dir / "stats.json")
+    accelerator.wait_for_everyone()
+    accelerator.save_state(training_state_dir / "accelerate_state", safe_serialization=True)
+    if accelerator.is_main_process:
+        save_training_step(step, training_state_dir)
+
+
+def load_deepspeed_training_state(checkpoint_dir: Path, accelerator: Accelerator) -> int:
+    """Restore a DeepSpeed ZeRO2 state after ``accelerator.prepare``; resume needs the original world size."""
+    training_state_dir = checkpoint_dir / TRAINING_STATE_DIR
+    accelerator.load_state(training_state_dir / "accelerate_state")
+    return load_training_step(training_state_dir)

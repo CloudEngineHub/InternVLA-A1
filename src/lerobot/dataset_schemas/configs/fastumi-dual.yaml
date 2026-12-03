@@ -1,6 +1,13 @@
-# fast umi single
+# fast umi dual, robot_0 = left, robot_1 = right
 robot_type: fastumi-dual
-action_mask_spec: [3,-5,3,-5]
+# raw state/action [16]: robot_0 [x,y,z,qx,qy,qz,qw,gripper_width] + robot_1 [...], gripper 0-1 (1 = open)
+# end-effector frame is already canonical (x forward, y left, z up); world = episode-start pose
+# after quat_to_rot6d [20]: left [x,y,z,rot6d(6),gripper] + right [...]
+quat_to_rot6d: [[3, 7], [11, 15]]
+relative_pose_slices: [[0, 9], [10, 19]]
+action_mask_spec: [9, -1, 9, -1]
+# world frames differ across UMI datasets: the model only sees the grippers of the state
+state_pad_slices: [[0, 9], [10, 19]]
 feature_mapping:
   observation.state:
     - observation.state

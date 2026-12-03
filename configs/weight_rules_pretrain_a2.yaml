@@ -1,0 +1,64 @@
+# SageVLA-A2 pretraining mix: per-source budgets, frame-proportional inside each source (gamma=1).
+groups:
+
+  # ---- joint action space: 0.65 ----
+  - name: interndata_a1
+    match: "^InternData-A1/"
+    total_weight: 0.18
+    inside: frames_pow
+    gamma: 1.0
+
+  - name: abc_130k
+    match: "^ABC-130k/"
+    total_weight: 0.18
+    inside: frames_pow
+    gamma: 1.0
+
+  - name: agibotworld
+    match: "^agibotworld/"
+    total_weight: 0.15
+    inside: frames_pow
+    gamma: 1.0
+
+  - name: internvla_real
+    match: "^InternVLA-real/"
+    total_weight: 0.12
+    inside: frames_pow
+    gamma: 1.0
+
+  - name: galaxea
+    match: "^galaxea/"
+    total_weight: 0.05
+    inside: frames_pow
+    gamma: 1.0
+
+  # ---- EEF (rot6d) action space: 0.35 ----
+  - name: hifi_umi
+    match: "^HiFi-UMI/"
+    total_weight: 0.09
+    inside: frames_pow
+    gamma: 1.0
+
+  - name: hy_umi
+    match: "^hy_umi/"
+    total_weight: 0.09
+    inside: frames_pow
+    gamma: 1.0
+
+  - name: fastumi
+    match: "^fastumi/"
+    total_weight: 0.09
+    inside: frames_pow
+    gamma: 1.0
+
+  - name: droid
+    match: "^droid$"
+    total_weight: 0.05
+    inside: frames_pow
+    gamma: 1.0
+
+# every pretraining source is matched above; anything else gets no samples
+default:
+  total_weight: 0.0
+  inside: frames_pow
+  gamma: 1.0

@@ -87,10 +87,16 @@ internvla = [
     "flash-linear-attention>=0.2.0,<1.0.0; sys_platform == 'linux' and platform_machine == 'x86_64'",
 ]
 
+# DeepSpeed ZeRO-2 (+ Muon) training, used by the SageVLA-A2 launch scripts
+deepspeed = [
+    "deepspeed==0.19.5; sys_platform == 'linux' and platform_machine == 'x86_64'",
+]
+
 # All policies
 policies = [
     "internvla-a1-5[pi]",
     "internvla-a1-5[internvla]",
+    "internvla-a1-5[deepspeed]",
 ]
 
 # Development

@@ -22,7 +22,7 @@ from typing import Any
 import torch
 import multiprocessing as mp
 from accelerate import Accelerator
-from accelerate.utils import send_to_device
+from accelerate.utils import DistributedType, send_to_device
 from termcolor import colored
 from torch.optim import Optimizer
 
@@ -34,14 +34,21 @@ from lerobot.optim.factory import make_optimizer_and_scheduler
 from lerobot.policies.factory import make_policy
 from lerobot.policies.pretrained import PreTrainedPolicy
 from lerobot.rl.wandb_utils import WandBLogger
+from lerobot.utils.distributed_training import (
+    make_deepspeed_optimizer_and_scheduler,
+    prepare_deepspeed,
+    validate_deepspeed,
+)
 from lerobot.utils.import_utils import register_third_party_plugins
 from lerobot.utils.logging_utils import AverageMeter, MetricsTracker, format_time
 from lerobot.utils.random_utils import set_seed
 from lerobot.utils.train_utils import (
     get_step_checkpoint_dir,
     get_step_identifier,
+    load_deepspeed_training_state,
     load_training_state,
     save_checkpoint,
+    save_deepspeed_checkpoint,
     update_last_checkpoint,
 )
 from lerobot.utils.utils import (
@@ -93,8 +100,8 @@ def update_policy(
     # Use accelerator's backward method
     accelerator.backward(loss)
 
-    # Clip gradients if specified
-    if grad_clip_norm > 0:
+    # Clip gradients if specified (DeepSpeed clips inside backward(); this only reads its pre-clip norm)
+    if grad_clip_norm > 0 or accelerator.distributed_type == DistributedType.DEEPSPEED:
         grad_norm = accelerator.clip_grad_norm_(policy.parameters(), grad_clip_norm)
     else:
         grad_norm = torch.nn.utils.clip_grad_norm_(
@@ -126,7 +133,11 @@ def update_policy(
         train_metrics.loss_fast = output_dict["loss_fast"]
     if "loss_subtask" in output_dict:
         train_metrics.loss_subtask = output_dict["loss_subtask"]
-    train_metrics.grad_norm = grad_norm.item()
+    if "loss_text" in output_dict:
+        train_metrics.loss_text = output_dict["loss_text"]
+    if "loss_future" in output_dict:
+        train_metrics.loss_future = output_dict["loss_future"]
+    train_metrics.grad_norm = float("nan") if grad_norm is None else float(grad_norm)
     train_metrics.lr = optimizer.param_groups[0]["lr"]
     train_metrics.update_s = time.perf_counter() - start_time
     return train_metrics, output_dict
@@ -163,6 +174,7 @@ def train(cfg: TrainPipelineConfig, accelerator: Accelerator | None = None):
         accelerator = Accelerator(step_scheduler_with_optimizer=False, kwargs_handlers=[ddp_kwargs])
 
     init_logging(accelerator=accelerator)
+    is_deepspeed = accelerator.distributed_type == DistributedType.DEEPSPEED
 
     # Determine if this is the main process (for logging and checkpointing)
     # When using accelerate, only the main process should log to avoid duplicate outputs
@@ -179,6 +191,8 @@ def train(cfg: TrainPipelineConfig, accelerator: Accelerator | None = None):
             raise
         logging.warning(f"Ignoring existing output_dir on non-main process: {cfg.output_dir}")
     accelerator.wait_for_everyone()
+    if is_deepspeed:
+        validate_deepspeed(cfg, accelerator)
 
     # Initialize wandb only on main process
     if cfg.wandb.enable and cfg.wandb.project and is_main_process:
@@ -238,14 +252,19 @@ def train(cfg: TrainPipelineConfig, accelerator: Accelerator | None = None):
 
     # Wait for all processes to finish policy creation before continuing
     accelerator.wait_for_everyone()
+    # DeepSpeed casts the policy to BF16; checkpoints are exported in the policy's own dtypes.
+    export_dtypes = {name: tensor.dtype for name, tensor in policy.state_dict().items()} if is_deepspeed else None
 
     if is_main_process:
         logging.info("Creating optimizer and scheduler")
-    optimizer, lr_scheduler = make_optimizer_and_scheduler(cfg, policy)
+    if is_deepspeed:
+        optimizer, lr_scheduler = make_deepspeed_optimizer_and_scheduler(cfg, policy, accelerator)
+    else:
+        optimizer, lr_scheduler = make_optimizer_and_scheduler(cfg, policy)
 
     step = 0  # number of policy updates (forward + backward + optim)
 
-    if cfg.resume:
+    if cfg.resume and not is_deepspeed:
         step, optimizer, lr_scheduler = load_training_state(cfg.checkpoint_path, optimizer, lr_scheduler)
 
     if cfg.dataset.dist_loading:
@@ -272,7 +291,11 @@ def train(cfg: TrainPipelineConfig, accelerator: Accelerator | None = None):
     # dist_loading), it must NOT be wrapped by accelerator.prepare and
     # batches are sent to device manually in the training loop.
     accelerator.wait_for_everyone()
-    if cfg.dataset.dist_loading:
+    if is_deepspeed:
+        policy, optimizer, lr_scheduler = prepare_deepspeed(cfg, policy, optimizer, lr_scheduler, accelerator)
+        if cfg.resume:
+            step = load_deepspeed_training_state(cfg.checkpoint_path, accelerator)
+    elif cfg.dataset.dist_loading:
         policy, optimizer, lr_scheduler = accelerator.prepare(
             policy, optimizer, lr_scheduler
         )
@@ -313,6 +336,10 @@ def train(cfg: TrainPipelineConfig, accelerator: Accelerator | None = None):
         train_metrics["loss_fast"] = AverageMeter("loss_fast", ":.3f")
         train_metrics["loss_subtask"] = AverageMeter("loss_subtask", ":.3f")
 
+    if cfg.policy.type == "sagevla_a2":
+        for name in ("loss_action", "loss_fast", "loss_text", "loss_future"):
+            train_metrics[name] = AverageMeter(name, ":.3f")
+
 
     # Use effective batch size for proper epoch calculation in distributed training
     effective_batch_size = cfg.batch_size * accelerator.num_processes
@@ -332,7 +359,7 @@ def train(cfg: TrainPipelineConfig, accelerator: Accelerator | None = None):
     for _ in range(step, cfg.steps):
         start_time = time.perf_counter()
         batch = next(dl_iter)
-        if cfg.dataset.dist_loading or dl_self_managed:
+        if cfg.dataset.dist_loading or dl_self_managed or is_deepspeed:
             batch = send_to_device(batch, accelerator.device, non_blocking=True)
         train_tracker.dataloading_s = time.perf_counter() - start_time
 
@@ -372,7 +399,14 @@ def train(cfg: TrainPipelineConfig, accelerator: Accelerator | None = None):
                 wandb_logger.log_dict(wandb_log_dict, step)
             train_tracker.reset_averages()
 
-        if cfg.save_checkpoint and is_saving_step:
+        if cfg.save_checkpoint and is_saving_step and is_deepspeed:
+            checkpoint_dir = get_step_checkpoint_dir(cfg.output_dir, cfg.steps, step)
+            save_deepspeed_checkpoint(checkpoint_dir, step, cfg, policy, accelerator, data_stats, export_dtypes)
+            if is_main_process:
+                logging.info(colored("Checkpoint saved at:", "cyan", attrs=["bold"]) + f" {checkpoint_dir}")
+                update_last_checkpoint(checkpoint_dir)
+            accelerator.wait_for_everyone()
+        elif cfg.save_checkpoint and is_saving_step:
             if is_main_process:
                 logging.info(f"Checkpoint policy after step {step}")
                 checkpoint_dir = get_step_checkpoint_dir(cfg.output_dir, cfg.steps, step)
@@ -395,7 +429,7 @@ def train(cfg: TrainPipelineConfig, accelerator: Accelerator | None = None):
     if is_main_process:
         logging.info("End of training")
 
-        if cfg.policy.push_to_hub:
+        if cfg.policy.push_to_hub and not is_deepspeed:
             unwrapped_policy = accelerator.unwrap_model(policy)
             unwrapped_policy.push_model_to_hub(cfg)
 

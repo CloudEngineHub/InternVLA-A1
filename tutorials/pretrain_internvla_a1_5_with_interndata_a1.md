@@ -119,7 +119,7 @@ Keep `--policy.enable_vqa_loss=true` when using VQA data.
 After datasets and statistics are prepared, run:
 
 ```bash
-conda activate internvla_a1_5
+conda activate sagevla
 bash launch/internvla_a15_pretrain.sh
 ```
 

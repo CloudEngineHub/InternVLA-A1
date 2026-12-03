@@ -229,6 +229,9 @@ class PI0FastPytorch(nn.Module):  # see openpi `PI0Pytorch`
 
             if not check.check_whether_transformers_replace_is_installed_correctly():
                 raise ValueError(msg)
+            # A stale copy (revision < 2) rescales image/action embeddings inside transformers and trains silently wrong.
+            if getattr(check, "REPLACE_REVISION", 0) < 2:
+                raise ValueError("Stale pi0/pi05 transformers_replace files, re-copy them (tutorials/installation.md)")
         except ImportError:
             raise ValueError(msg) from None
 

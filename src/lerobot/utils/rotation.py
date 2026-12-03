@@ -17,6 +17,7 @@
 """Custom rotation utilities to replace scipy.spatial.transform.Rotation."""
 
 import numpy as np
+import torch
 
 
 class Rotation:
@@ -268,3 +269,80 @@ class Rotation:
         )
 
         return Rotation(composed_quat)
+
+
+# ---- batched torch helpers for end-effector poses -------------------------
+#
+# rot6d follows pytorch3d's matrix_to_rotation_6d: the first two rows of the
+# rotation matrix, flattened. A pose9 is [x, y, z, rot6d(6)].
+
+
+def quat_xyzw_to_matrix(quat: torch.Tensor, eps: float = 1e-8) -> torch.Tensor:
+    """[..., 4] xyzw quaternions -> [..., 3, 3]. q and -q give the same matrix; a zero quat gives identity."""
+    norm = quat.norm(dim=-1, keepdim=True)
+    identity = torch.tensor([0.0, 0.0, 0.0, 1.0], dtype=quat.dtype, device=quat.device)
+    quat = torch.where(norm > eps, quat / norm.clamp_min(eps), identity)
+    x, y, z, w = quat.unbind(-1)
+    matrix = torch.stack(
+        [
+            1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w),
+            2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w),
+            2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y),
+        ],
+        dim=-1,
+    )
+    return matrix.reshape(*quat.shape[:-1], 3, 3)
+
+
+def quat_wxyz_to_matrix(quat: torch.Tensor) -> torch.Tensor:
+    """[..., 4] wxyz (scalar-first) quaternions -> [..., 3, 3]."""
+    return quat_xyzw_to_matrix(quat[..., [1, 2, 3, 0]])
+
+
+def euler_xyz_to_matrix(euler: torch.Tensor) -> torch.Tensor:
+    """[..., 3] extrinsic x-y-z angles (roll, pitch, yaw; scipy's "xyz") -> [..., 3, 3] = Rz Ry Rx."""
+    cr, cp, cy = torch.cos(euler).unbind(-1)
+    sr, sp, sy = torch.sin(euler).unbind(-1)
+    matrix = torch.stack(
+        [
+            cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr,
+            sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr,
+            -sp, cp * sr, cp * cr,
+        ],
+        dim=-1,
+    )
+    return matrix.reshape(*euler.shape[:-1], 3, 3)
+
+
+def matrix_to_rot6d(matrix: torch.Tensor) -> torch.Tensor:
+    """[..., 3, 3] -> [..., 6]: the first two rows (pytorch3d convention)."""
+    return matrix[..., :2, :].reshape(*matrix.shape[:-2], 6)
+
+
+def rot6d_to_matrix(rot6d: torch.Tensor) -> torch.Tensor:
+    """[..., 6] -> [..., 3, 3] by Gram-Schmidt on the two rows (pytorch3d rotation_6d_to_matrix)."""
+    a1, a2 = rot6d[..., :3], rot6d[..., 3:]
+    b1 = torch.nn.functional.normalize(a1, dim=-1)
+    b2 = torch.nn.functional.normalize(a2 - (b1 * a2).sum(-1, keepdim=True) * b1, dim=-1)
+    b3 = torch.cross(b1, b2, dim=-1)
+    return torch.stack((b1, b2, b3), dim=-2)
+
+
+def relative_pose_rot6d(reference: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+    """Pose9 of ``target`` in the frame of ``reference``: [R_ref^T (p - p_ref), rot6d(R_ref^T R)].
+
+    Both are [..., 9] and broadcast against each other (e.g. state [1, 9] vs action chunk [T, 9]).
+    """
+    ref_rot = rot6d_to_matrix(reference[..., 3:9])
+    ref_rot_t = ref_rot.transpose(-1, -2)
+    position = (ref_rot_t @ (target[..., :3] - reference[..., :3]).unsqueeze(-1)).squeeze(-1)
+    rotation = ref_rot_t @ rot6d_to_matrix(target[..., 3:9])
+    return torch.cat([position, matrix_to_rot6d(rotation)], dim=-1)
+
+
+def compose_relative_pose_rot6d(reference: torch.Tensor, relative: torch.Tensor) -> torch.Tensor:
+    """Inverse of :func:`relative_pose_rot6d`: [p_ref + R_ref dp, rot6d(R_ref R_rel)]."""
+    ref_rot = rot6d_to_matrix(reference[..., 3:9])
+    position = reference[..., :3] + (ref_rot @ relative[..., :3].unsqueeze(-1)).squeeze(-1)
+    rotation = ref_rot @ rot6d_to_matrix(relative[..., 3:9])
+    return torch.cat([position, matrix_to_rot6d(rotation)], dim=-1)

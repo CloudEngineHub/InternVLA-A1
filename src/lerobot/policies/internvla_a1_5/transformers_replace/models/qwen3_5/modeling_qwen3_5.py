@@ -861,7 +861,10 @@ class Qwen3_5DecoderLayer(GradientCheckpointingLayer):
         if self.layer_type == "linear_attention":
             hidden_states = self.linear_attn(
                 hidden_states=hidden_states,
-                cache_params=past_key_values,
+                # The action expert reads full-attention prefix K/V with
+                # use_cache=False. Its independent recurrence must not overwrite
+                # the VLM's convolution or recurrent states in that same cache.
+                cache_params=past_key_values if use_cache else None,
                 cache_position=cache_position,
                 attention_mask=attention_mask,
             )
@@ -1378,7 +1381,10 @@ class Qwen3_5TextModel(Qwen3_5PreTrainedModel):
                 hidden_states,
                 position_embeddings=position_embeddings,
                 attention_mask=layer_mask,
-                position_ids=position_ids,
+                # FlashAttention uses 2-D text positions to detect packed sequences.
+                # The three MRoPE planes are already in position_embeddings; passing
+                # them here produces sequence offsets beyond the Q/K/V buffers.
+                position_ids=text_position_ids,
                 past_key_values=past_key_values,
                 use_cache=use_cache,
                 cache_position=cache_position,

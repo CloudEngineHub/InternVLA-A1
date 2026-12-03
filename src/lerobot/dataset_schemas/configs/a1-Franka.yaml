@@ -1,5 +1,5 @@
-# Franka Emika Panda robot (A1 old format)
-robot_type: franka
+# Franka Emika Panda robot (A1 new format)
+robot_type: "Franka"
 action_mask_spec: [7, -1]
 feature_mapping:
   observation.state:
@@ -11,4 +11,4 @@ feature_mapping:
 image_mapping:
   images.rgb.head: observation.images.image0
   images.rgb.hand: observation.images.image1
-description: "Franka Emika Panda robot (A1 old format)"
+description: "Franka Emika Panda robot (A1 new format)"

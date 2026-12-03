@@ -83,7 +83,7 @@ If needed, copy or move the generated `stats.json` to that path before training.
 
 Before launching, edit `launch/internvla_a15_finetune_robotwin.sh` for your environment:
 
-- `CONDA_ENV` should be `internvla_a1_5`.
+- `CONDA_ENV` should be `sagevla`.
 - `PRETRAINED_PATH` should point to your InternVLA-A1.5 pretrained checkpoint.
 - `VLM_MODEL_PATH` can be `Qwen/Qwen3.5-2B` or a local official Qwen3.5-2B model directory. Old expanded Qwen3.5-2B-Action paths are still compatible.
 - `ACTION_TYPE` and `--dataset.external_stats_path` should match the statistics computed above.
@@ -91,7 +91,7 @@ Before launching, edit `launch/internvla_a15_finetune_robotwin.sh` for your envi
 Then run:
 
 ```bash
-conda activate internvla_a1_5
+conda activate sagevla
 bash launch/internvla_a15_finetune_robotwin.sh
 ```
 

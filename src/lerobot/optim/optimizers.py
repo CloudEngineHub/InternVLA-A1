@@ -88,6 +88,46 @@ class AdamWConfig(OptimizerConfig):
         return torch.optim.AdamW(params, **kwargs)
 
 
+@OptimizerConfig.register_subclass("muon")
+@dataclass
+class MuonAdamWConfig(OptimizerConfig):
+    """Muon for transformer matrices, AdamW for the remaining parameters.
+
+    ``build`` creates the PyTorch hybrid optimizer (DDP); DeepSpeed ZeRO2 consumes the same configuration
+    through ``lerobot.optim.deepspeed_muon``.
+    """
+
+    lr: float = 2.5e-5
+    momentum: float = 0.95
+    nesterov: bool = True
+    ns_steps: int = 5
+    adjust_lr_fn: str = "match_rms_adamw"
+    weight_decay: float = 1e-2
+    grad_clip_norm: float = 1.0
+
+    adamw_lr: float = 2.5e-5
+    adamw_betas: tuple[float, float] = (0.9, 0.95)
+    adamw_eps: float = 1e-8
+    adamw_weight_decay: float = 1e-2
+
+    def build(self, model) -> torch.optim.Optimizer:
+        from lerobot.optim.muon import build_qwen_muon_adamw
+
+        return build_qwen_muon_adamw(
+            model,
+            muon_lr=self.lr,
+            adamw_lr=self.adamw_lr,
+            muon_weight_decay=self.weight_decay,
+            adamw_weight_decay=self.adamw_weight_decay,
+            momentum=self.momentum,
+            nesterov=self.nesterov,
+            ns_steps=self.ns_steps,
+            adjust_lr_fn=self.adjust_lr_fn,
+            adamw_betas=self.adamw_betas,
+            adamw_eps=self.adamw_eps,
+        )
+
+
 @OptimizerConfig.register_subclass("sgd")
 @dataclass
 class SGDConfig(OptimizerConfig):

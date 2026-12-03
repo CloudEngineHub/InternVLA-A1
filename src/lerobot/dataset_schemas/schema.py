@@ -44,6 +44,27 @@ class DatasetSchema:
                         Creates a zero tensor of target size and copies source slices to destination positions.
                         Allows gaps (zero-filled regions) in the output.
         state_reorder: State reorder spec, same format as action_reorder
+        quat_to_rot6d: xyzw quaternion slices [[start, end], ...] of the raw state/action, replaced by
+                       rot6d (pytorch3d rows) at train time, e.g. [[3, 7], [11, 15]] (16 -> 20 dims)
+        euler_to_rot6d: same for extrinsic x-y-z euler angles (roll, pitch, yaw; scipy's "xyz"), e.g.
+                        DROID's [x, y, z, roll, pitch, yaw] + gripper: [[3, 6]] (7 -> 10 dims). Like every
+                        slice option, these index the schema's state (or action) keys concatenated
+        quat_wxyz_to_rot6d: same for scalar-first wxyz quaternions, e.g. Flexiv Rizon [[3, 7], [11, 15]]
+        relative_pose_slices: [[start, end], ...] pose9 slices ([x, y, z, rot6d]) of the rot6d-converted
+                              state/action; in delta mode these become the pose of action[t+k] in the
+                              end-effector frame of state[t] instead of an elementwise difference
+        canonical_reorder: same format as action_reorder, applied to state and action right after
+                           quat_to_rot6d (so the FAST tokens see it too) to reach the canonical layout,
+                           e.g. left arm first; the slices below index this layout
+        tool_frame_rotation: 3x3 rotation C re-expressing the dataset's end-effector frame in the canonical
+                             one (x forward along the fingers, y left, z up): R <- R @ C on every
+                             relative_pose_slices rot6d of state and action, before the delta. Position is
+                             unchanged. hy_umi (x left, y up, z forward): [[0,1,0],[0,0,1],[1,0,0]]
+        negate_slices: [[start, end], ...] of the canonical state/action multiplied by -1, e.g. a
+                       gripper that grows when closing (canonical: larger = more open)
+        state_pad_slices: [[start, end], ...] of the canonical state (before state_reorder) zeroed
+                          after normalization, like the config-level pad_keys but per dataset, e.g. EEF
+                          poses in a world frame that is not shared with the other datasets
         action_mode: Action representation mode, either "joint" or "end_effector"
         description: Description string
         base_schema: Optional parent schema name (for configuration inheritance)
@@ -55,6 +76,14 @@ class DatasetSchema:
     action_mask_spec: Optional[list[int]] = None
     action_reorder: Optional[list[list[int]]] = None
     state_reorder: Optional[list[list[int]]] = None
+    quat_to_rot6d: Optional[list[list[int]]] = None
+    euler_to_rot6d: Optional[list[list[int]]] = None
+    quat_wxyz_to_rot6d: Optional[list[list[int]]] = None
+    relative_pose_slices: Optional[list[list[int]]] = None
+    canonical_reorder: Optional[list[list[int]]] = None
+    tool_frame_rotation: Optional[list[list[float]]] = None
+    negate_slices: Optional[list[list[int]]] = None
+    state_pad_slices: Optional[list[list[int]]] = None
     action_mode: str = "joint"
     description: str = ""
     base_schema: Optional[str] = None  # For configuration inheritance
@@ -123,6 +152,14 @@ class DatasetSchema:
             action_mask_spec=self.action_mask_spec or parent.action_mask_spec,
             action_reorder=self.action_reorder or parent.action_reorder,
             state_reorder=self.state_reorder or parent.state_reorder,
+            quat_to_rot6d=self.quat_to_rot6d or parent.quat_to_rot6d,
+            euler_to_rot6d=self.euler_to_rot6d or parent.euler_to_rot6d,
+            quat_wxyz_to_rot6d=self.quat_wxyz_to_rot6d or parent.quat_wxyz_to_rot6d,
+            relative_pose_slices=self.relative_pose_slices or parent.relative_pose_slices,
+            canonical_reorder=self.canonical_reorder or parent.canonical_reorder,
+            tool_frame_rotation=self.tool_frame_rotation or parent.tool_frame_rotation,
+            negate_slices=self.negate_slices or parent.negate_slices,
+            state_pad_slices=self.state_pad_slices or parent.state_pad_slices,
             action_mode=self.action_mode or parent.action_mode,
             description=self.description or parent.description,
             base_schema=None,  # Already resolved, no longer needed
@@ -155,6 +192,18 @@ class DatasetSchema:
             import ast
             state_reorder = ast.literal_eval(state_reorder)
         
+        tool_frame_rotation = config.get("tool_frame_rotation")
+        if tool_frame_rotation is not None:
+            rotation = torch.tensor(tool_frame_rotation, dtype=torch.float64)
+            if (
+                rotation.shape != (3, 3)
+                or not torch.allclose(rotation @ rotation.T, torch.eye(3, dtype=torch.float64), atol=1e-6)
+                or not torch.isclose(torch.linalg.det(rotation), torch.tensor(1.0, dtype=torch.float64))
+            ):
+                raise ValueError(
+                    f"tool_frame_rotation of {config['robot_type']} is not a 3x3 rotation: {tool_frame_rotation}"
+                )
+
         return cls(
             robot_type=config["robot_type"],
             feature_mapping=feature_mapping,
@@ -162,6 +211,14 @@ class DatasetSchema:
             action_mask_spec=mask_spec,
             action_reorder=action_reorder,
             state_reorder=state_reorder,
+            quat_to_rot6d=config.get("quat_to_rot6d"),
+            euler_to_rot6d=config.get("euler_to_rot6d"),
+            quat_wxyz_to_rot6d=config.get("quat_wxyz_to_rot6d"),
+            relative_pose_slices=config.get("relative_pose_slices"),
+            canonical_reorder=config.get("canonical_reorder"),
+            tool_frame_rotation=tool_frame_rotation,
+            negate_slices=config.get("negate_slices"),
+            state_pad_slices=config.get("state_pad_slices"),
             action_mode=config.get("action_mode", "joint"),
             description=config.get("description", ""),
             base_schema=config.get("base_schema"),
@@ -182,6 +239,22 @@ class DatasetSchema:
             result["action_reorder"] = self.action_reorder
         if self.state_reorder:
             result["state_reorder"] = self.state_reorder
+        if self.quat_to_rot6d:
+            result["quat_to_rot6d"] = self.quat_to_rot6d
+        if self.euler_to_rot6d:
+            result["euler_to_rot6d"] = self.euler_to_rot6d
+        if self.quat_wxyz_to_rot6d:
+            result["quat_wxyz_to_rot6d"] = self.quat_wxyz_to_rot6d
+        if self.relative_pose_slices:
+            result["relative_pose_slices"] = self.relative_pose_slices
+        if self.canonical_reorder:
+            result["canonical_reorder"] = self.canonical_reorder
+        if self.tool_frame_rotation:
+            result["tool_frame_rotation"] = self.tool_frame_rotation
+        if self.negate_slices:
+            result["negate_slices"] = self.negate_slices
+        if self.state_pad_slices:
+            result["state_pad_slices"] = self.state_pad_slices
         if self.action_mode != "joint":
             result["action_mode"] = self.action_mode
         if self.description:

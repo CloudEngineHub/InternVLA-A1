@@ -572,6 +572,9 @@ class PI05Pytorch(nn.Module):  # see openpi `PI0Pytorch`
 
             if not check.check_whether_transformers_replace_is_installed_correctly():
                 raise ValueError(msg)
+            # A stale copy (revision < 2) rescales image/action embeddings inside transformers and trains silently wrong.
+            if getattr(check, "REPLACE_REVISION", 0) < 2:
+                raise ValueError("Stale pi0/pi05 transformers_replace files, re-copy them (tutorials/installation.md)")
         except ImportError:
             raise ValueError(msg) from None
 
@@ -794,10 +797,6 @@ class PI05Pytorch(nn.Module):  # see openpi `PI0Pytorch`
             noise = self.sample_noise(actions_shape, device)
 
         prefix_embs, prefix_pad_masks, prefix_att_masks = self.embed_prefix(images, img_masks, tokens, masks)
-        # fix: pre-divide to cancel GemmaModel.forward's `inputs_embeds * sqrt(hidden_size)`
-        paligemma_hidden_size = self.paligemma_with_expert.paligemma.config.text_config.hidden_size
-        prefix_embs = prefix_embs / math.sqrt(paligemma_hidden_size)
-
         prefix_att_2d_masks = make_att_2d_masks(prefix_pad_masks, prefix_att_masks)
         prefix_position_ids = torch.cumsum(prefix_pad_masks, dim=1) - 1
 
@@ -842,10 +841,6 @@ class PI05Pytorch(nn.Module):  # see openpi `PI0Pytorch`
     ):
         """Apply one denoising step of the noise `x_t` at a given timestep."""
         suffix_embs, suffix_pad_masks, suffix_att_masks, adarms_cond = self.embed_suffix(x_t, timestep)
-
-        # fix: pre-divide to cancel GemmaModel.forward's `inputs_embeds * sqrt(hidden_size)`
-        paligemma_hidden_size = self.paligemma_with_expert.paligemma.config.text_config.hidden_size
-        suffix_embs = suffix_embs / math.sqrt(paligemma_hidden_size)
 
         suffix_len = suffix_pad_masks.shape[1]
         batch_size = prefix_pad_masks.shape[0]

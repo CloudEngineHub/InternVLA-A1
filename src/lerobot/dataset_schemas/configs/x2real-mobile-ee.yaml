@@ -1,0 +1,19 @@
+# X2Real Quanta X1 EEF: dual-arm pose9/grippers, base velocity, lift and head.
+# Keep native home-referenced axes pending verification of the export's home
+# orientation against the robot asset; do not infer home from the first sample.
+robot_type: ex001_mobile_gripper_g
+relative_pose_slices: [[0, 9], [10, 19]]
+# Absolute grippers and body-frame vx/vy/yaw-rate; delta lift/head positions.
+# [arm9, grip1, arm9, grip1 + base3, lift1 + head2]
+action_mask_spec: [9, -1, 9, -4, 3]
+# Keep all 26 native state dimensions, including arm poses and body state,
+# in both abs/delta fine-tuning. Only the unused tail is padded to 32.
+feature_mapping:
+  observation.state: [observation.state]
+  action: [action]
+image_mapping:
+  observation.images.faceImg: observation.images.image0
+  observation.images.leftImg: observation.images.image1
+  observation.images.rightImg: observation.images.image2
+action_mode: end_effector
+description: "X2Real mobile EEF, dual-arm pose9 with base/lift/head commands"

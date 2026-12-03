@@ -63,9 +63,14 @@ def _multimodal_collate(batch):
         return default_collate(batch)
 
     ignored_keys = {"dataset_index", "repo_id"}
+    # Fields with a per-sample row count (image patches, video clips, packed IBQ frames) concatenate.
     visual_keys = (
         f"{OBS_PREFIX}pixel_values",
         f"{OBS_PREFIX}image_grid_thw",
+        f"{OBS_PREFIX}pixel_values_videos",
+        f"{OBS_PREFIX}video_grid_thw",
+        "unified.ibq_frames",
+        "unified.ibq_frame_meta",
     )
 
     collated = {}
@@ -97,11 +102,14 @@ def find_info_json_path_for_repo(cfg: TrainPipelineConfig, repo_id: str) -> Path
 
 
 def parse_repo_ids(repo_ids_cfg: str | list[str] | tuple[str, ...]) -> list[str]:
-    """Parse repo ids from a YAML list or a whitespace-separated string."""
+    """Parse repo ids from a YAML list, a whitespace-separated string or ``@path/to/list.txt``."""
     if isinstance(repo_ids_cfg, str):
-        repo_ids_cfg = repo_ids_cfg.strip()
-        if not repo_ids_cfg:
-            return []
+        # Launch scripts quote "'@list.txt'" because a bare "@" cannot start a YAML scalar; --resume
+        # decodes the value in JSON mode and keeps the quotes.
+        repo_ids_cfg = repo_ids_cfg.strip().strip("'\"")
+        if repo_ids_cfg.startswith("@"):
+            lines = Path(repo_ids_cfg[1:]).expanduser().read_text(encoding="utf-8").splitlines()
+            return [line.strip() for line in lines if line.strip() and not line.strip().startswith("#")]
         return repo_ids_cfg.split()
 
     if isinstance(repo_ids_cfg, (list, tuple)):
@@ -207,6 +215,52 @@ def compute_balanced_repo_assignment(
     return rank_to_repos
 
 
+def compute_weighted_repo_assignment(
+    repo_ids: list[str],
+    frames_map: dict[str, int],
+    world_size: int,
+    repo_weights_map: dict[str, float] | None = None,
+) -> list[list[tuple[str, float]]]:
+    """Assign whole repos to ranks while preserving the global sampling weights.
+
+    Each repo occupies a contiguous interval of the global sampling distribution (frame-proportional
+    without weight rules) and each rank owns an interval of size ``1 / world_size``. A rank loads every
+    repo overlapping its interval, with the overlap as that repo's rank-local weight: large repos are
+    replicated across ranks, small ones share a rank, and averaging gradients over ranks reconstructs
+    the requested global distribution.
+
+    Returns per-rank ``[(repo_id, local_sampling_weight), ...]``.
+    """
+    weights = {rid: float(frames_map[rid] if repo_weights_map is None else repo_weights_map[rid]) for rid in repo_ids}
+    total_weight = sum(weights.values())
+    if total_weight <= 0 or any(weight < 0 for weight in weights.values()):
+        raise ValueError("Repo sampling weights must be non-negative with a positive sum.")
+
+    intervals, cursor = [], 0.0
+    for rid in repo_ids:
+        intervals.append((rid, cursor, cursor + weights[rid] / total_weight))
+        cursor = intervals[-1][2]
+    intervals[-1] = (intervals[-1][0], intervals[-1][1], 1.0)  # no floating-point gap at the end
+
+    rank_to_assignments = []
+    for rank in range(world_size):
+        rank_start, rank_stop = rank / world_size, (rank + 1) / world_size
+        assignments = [
+            (rid, min(rank_stop, stop) - max(rank_start, start))
+            for rid, start, stop in intervals
+            if min(rank_stop, stop) > max(rank_start, start)
+        ]
+        if not assignments:
+            raise RuntimeError(f"Weighted repo assignment left rank {rank} empty.")
+        local_total = sum(weight for _, weight in assignments)
+        rank_to_assignments.append([(rid, weight / local_total) for rid, weight in assignments])
+        logging.info(
+            "[weighted_assignment] rank %d: num_repos=%d mapped_frames=%d", rank, len(assignments),
+            sum(frames_map[rid] for rid, _ in assignments),
+        )
+    return rank_to_assignments
+
+
 def compute_repo_weights(
     repo_ids: list[str],
     frames_map: dict[str, int],
@@ -301,6 +355,8 @@ def resolve_delta_timestamps(
     schema = get_schema(ds_meta.robot_type)
     action_keys = schema.get_action_keys()
     image_keys = list(schema.image_mapping.keys())
+    # Optional per-camera override of image_delta_indices, keyed by the canonical image key.
+    image_indices_by_key = getattr(cfg, "image_delta_indices_by_key", None) or {}
     
     for key in ds_meta.features:
         if key == REWARD and cfg.reward_delta_indices is not None:
@@ -312,8 +368,10 @@ def resolve_delta_timestamps(
         elif key in action_keys and cfg.action_delta_indices is not None:
             delta_timestamps[key] = [i / ds_meta.fps for i in cfg.action_delta_indices]
         
-        if key in image_keys and hasattr(cfg, "image_delta_indices") and cfg.image_delta_indices is not None:
-            delta_timestamps[key] = [i / ds_meta.fps for i in cfg.image_delta_indices]
+        if key in image_keys and hasattr(cfg, "image_delta_indices"):
+            image_indices = image_indices_by_key.get(schema.image_mapping[key], cfg.image_delta_indices)
+            if image_indices is not None:
+                delta_timestamps[key] = [i / ds_meta.fps for i in image_indices]
 
     if len(delta_timestamps) == 0:
         delta_timestamps = None
@@ -479,6 +537,12 @@ def make_dataset(cfg: TrainPipelineConfig):
     image_transforms = (
         ImageTransforms(cfg.dataset.image_transforms) if cfg.dataset.image_transforms.enable else None
     )
+    # Policies whose dataset transforms mirror policy fields (sequence layout, temporal offsets) copy them
+    # from the policy config, the single source of truth.
+    if hasattr(cfg.dataset, "configure_for_policy"):
+        if cfg.dataset.type != cfg.policy.type:
+            raise ValueError(f"policy.type={cfg.policy.type} requires dataset.type={cfg.policy.type}")
+        cfg.dataset.configure_for_policy(cfg.policy)
 
     all_data_stats = {}
     all_repo_ids = parse_repo_ids(cfg.dataset.repo_id)
@@ -505,7 +569,14 @@ def make_dataset(cfg: TrainPipelineConfig):
         repo_weights_map = None
 
     rank, world_size = get_rank_and_world_size()
-    if cfg.dataset.dist_loading:
+    weighted_loading = cfg.dataset.dist_loading and cfg.dataset.dist_loading_strategy == "weighted"
+    local_repo_weights = None
+    if weighted_loading:
+        assignment = compute_weighted_repo_assignment(all_repo_ids, frames_map, world_size, repo_weights_map)[rank]
+        repo_ids = [rid for rid, _ in assignment]
+        local_repo_weights = [weight for _, weight in assignment]
+        logging.info("[make_dataset] dist_loading=True, using weight-preserving assignment.")
+    elif cfg.dataset.dist_loading:
         rank_to_repos = compute_balanced_repo_assignment(
             all_repo_ids,
             frames_map,
@@ -525,7 +596,8 @@ def make_dataset(cfg: TrainPipelineConfig):
         repo_summary = "\n".join(f"[rank {rank}] repo_id={rid}" for rid in repo_ids)
     logging.info("[rank=%02d/%02d] repo_ids_for_this_rank:\n%s", rank, world_size, repo_summary)
 
-    if len(repo_ids) == 1:
+    wrap_datasets = getattr(cfg.dataset, "wrap_datasets", None)
+    if len(repo_ids) == 1 and not weighted_loading and wrap_datasets is None:
         repo_id = repo_ids[0]
 
         transformed_ds, stats_copy, robot_type = _build_single_dataset(
@@ -548,8 +620,13 @@ def make_dataset(cfg: TrainPipelineConfig):
                 repo_weights_map[ds.repo_id]
                 for ds in transformed_datasets
             ] if repo_weights_map is not None else None
+        if local_repo_weights is not None:
+            dataset_weights = local_repo_weights
 
-        if not cfg.dataset.streaming:
+        if wrap_datasets is not None:
+            # e.g. SageVLA-A2 attaches each sample's history clip
+            robot_ds = wrap_datasets(transformed_datasets, dataset_weights=dataset_weights)
+        elif not cfg.dataset.streaming:
             robot_ds = MultiLeRobotDataset(transformed_datasets, dataset_weights=dataset_weights)
         else:
             robot_ds = MultiStreamingLeRobotDataset(transformed_datasets, dataset_weights=dataset_weights, seed=cfg.seed)
@@ -595,10 +672,17 @@ def make_dataloader(
         and hasattr(dataset, "dataset_weights")
         and dataset.dataset_weights is not None
     ):
+        sampler_kwargs = {}
+        weighted_loading = cfg.dataset.dist_loading and cfg.dataset.dist_loading_strategy == "weighted"
+        if weighted_loading:
+            # Every rank draws its own stream from its local repo weights.
+            generator = torch.Generator()
+            generator.manual_seed((cfg.seed or 0) + get_rank_and_world_size()[0])
+            sampler_kwargs = {"num_samples": cfg.steps * cfg.batch_size, "generator": generator}
         if isinstance(dataset, MixedMultimodalDataset):
-            sampler = MultiMixedWeightedSampler(dataset=dataset)
+            sampler = MultiMixedWeightedSampler(dataset=dataset, **sampler_kwargs)
         else:
-            sampler = MultiLeRobotWeightedSampler(dataset=dataset)
+            sampler = MultiLeRobotWeightedSampler(dataset=dataset, **sampler_kwargs)
         dl = torch.utils.data.DataLoader(
             dataset,
             num_workers=num_workers,
@@ -607,7 +691,7 @@ def make_dataloader(
             sampler=sampler,
             collate_fn=collate_fn,
             pin_memory=True,
-            drop_last=False,
+            drop_last=weighted_loading,
             prefetch_factor=prefetch,
         )
         return dl, False

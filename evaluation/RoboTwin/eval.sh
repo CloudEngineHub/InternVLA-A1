@@ -3,12 +3,12 @@
 ###############################################################################
 ################################# ENV config ##################################
 
-CONDA_ROOT=${_CONDA_ROOT}
-CONDA_ENV=internvla_a1_5
+CONDA_ROOT="${CONDA_ROOT:-$HOME/miniconda3}"
+CONDA_ENV="${CONDA_ENV:-sagevla}"
 
-source ${CONDA_ROOT}/etc/profile.d/conda.sh
-conda activate ${CONDA_ENV}
-export HF_HOME=${HF_HOME}
+source "${CONDA_ROOT}/etc/profile.d/conda.sh"
+conda activate "${CONDA_ENV}"
+export HF_HOME="${HF_HOME:-$HOME/.cache/huggingface}"
 
 ###############################################################################
 

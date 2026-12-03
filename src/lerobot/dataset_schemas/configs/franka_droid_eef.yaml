@@ -1,0 +1,29 @@
+# DROID 1.0.1 (Franka + Robotiq), single arm, EEF pose aligned with the UMI datasets
+robot_type: franka_droid_eef
+# raw state/action [7]: cartesian [x, y, z, roll, pitch, yaw] (base frame, scipy extrinsic "xyz" euler;
+# the wrist camera's pose in this EEF frame agrees across episodes only under it) + gripper 0-1 (1 = closed)
+# after euler_to_rot6d [10]: [x, y, z, rot6d(6), gripper], the fastumi-single layout
+euler_to_rot6d: [[3, 6]]
+relative_pose_slices: [[0, 9]]
+action_mask_spec: [9, -1]
+# DROID EEF frame: z along the fingers, y left, wrist camera on the -x side (hand-eye check on the
+# per-episode wrist extrinsics); R @ C gives the canonical x forward, y left, z up
+tool_frame_rotation: [[0, 0, -1], [0, 1, 0], [1, 0, 0]]
+# canonical gripper is larger = more open
+negate_slices: [[9, 10]]
+# world frames differ across EEF datasets: the model only sees the gripper of the state
+state_pad_slices: [[0, 9]]
+feature_mapping:
+  observation.state:
+    - observation.state.cartesian_position
+    - observation.state.gripper_position
+  action:
+    - action.cartesian_position
+    - action.gripper_position
+# image0 must be a static exterior view; the wrist takes the hand slot like A1 Franka
+image_mapping:
+  observation.images.exterior_1_left: observation.images.image0
+  observation.images.wrist_left: observation.images.image1
+  observation.images.exterior_2_left: observation.images.image2
+action_mode: end_effector
+description: "DROID Franka, EEF pose with rot6d in the canonical UMI end-effector frame"

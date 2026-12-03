@@ -17,8 +17,12 @@ import numpy as np
 
 from lerobot.datasets.lerobot_dataset import LeRobotDataset
 from lerobot.datasets.streaming_dataset import StreamingLeRobotDataset
-from lerobot.transforms.utils import resize_with_pad, resize_center_crop
+from lerobot.transforms.utils import resize_center_crop, resize_to_long_side, resize_with_pad
 from lerobot.utils.constants import OBS_IMAGE, OBS_IMAGES, OBS_STATE, ACTION
+from lerobot.utils.rotation import (
+    euler_xyz_to_matrix, matrix_to_rot6d, quat_wxyz_to_matrix, quat_xyzw_to_matrix, relative_pose_rot6d,
+    rot6d_to_matrix,
+)
 
 from lerobot.dataset_schemas import get_schema
 
@@ -91,6 +95,65 @@ class IdentityTransformFn(DataTransformFn):
         return data
     
 
+def _key_spans(data: DataDict, keys: list[str]) -> list[tuple[str, int, int, bool]]:
+    """(key, offset, width, is_scalar) of each key in the keys' concatenation, the layout the schema's
+    slice options index. A per-frame scalar (a dim fewer than the others, e.g. DROID's gripper) is 1 wide."""
+    ndim = max(data[key].ndim for key in keys)
+    spans, offset = [], 0
+    for key in keys:
+        scalar = data[key].ndim < ndim
+        width = 1 if scalar else data[key].shape[-1]
+        spans.append((key, offset, width, scalar))
+        offset += width
+    return spans
+
+
+def _local_slices(slices: Optional[list[list[int]]], offset: int, width: int) -> list[tuple[int, int]]:
+    """The slices lying inside one key's span, relative to it."""
+    inside = [(start, end) for start, end in slices or () if offset <= start and end <= offset + width]
+    return [(start - offset, end - offset) for start, end in inside]
+
+
+@DataTransformFn.register_subclass("pad_keys")
+@dataclass(frozen=True)
+class PadKeysTransformFn(DataTransformFn):
+    """Replace the listed keys' values with zeros, e.g. to mask out an idle arm.
+
+    Meant to sit after ``normalize`` and before ``compose_fields`` so the
+    per-key state/action tensors still exist and a masked arm contributes
+    exactly-zero normalized values to the composed vector (which an action
+    tokenizer then compresses away).  A missing key raises so a typo in the
+    config fails on the first sample instead of silently masking nothing.
+
+    The schema's ``state_pad_slices`` add per-dataset masking on top: those dims of the
+    (pre-reorder) state are zeroed too, walking the schema's state keys in compose order.
+    """
+
+    keys: tuple[str, ...] = ()
+    state_keys: tuple[str, ...] = ()
+    state_slices: tuple[tuple[int, int], ...] = ()
+
+    def hydrate(self, dataset: LeRobotDataset | StreamingLeRobotDataset) -> PadKeysTransformFn:
+        schema = get_schema(dataset.meta.robot_type)
+        return replace(
+            self, state_keys=tuple(schema.get_state_keys()),
+            state_slices=tuple(tuple(s) for s in schema.state_pad_slices or ()),
+        )
+
+    def __call__(self, data: DataDict) -> DataDict:
+        for key in self.keys:
+            if key not in data:
+                raise KeyError(f"[PadKeysTransformFn] key '{key}' not in sample; available: {sorted(data)}")
+            data[key] = torch.zeros_like(data[key])
+        for key, offset, width, _ in _key_spans(data, self.state_keys) if self.state_slices else ():
+            spans = [(max(start - offset, 0), min(end - offset, width)) for start, end in self.state_slices]
+            spans = [(lo, hi) for lo, hi in spans if lo < hi]
+            if spans:
+                data[key] = data[key].clone()
+                for lo, hi in spans:
+                    data[key][..., lo:hi] = 0
+        return data
+
 @DataTransformFn.register_subclass("pad_state_and_action")
 @dataclass
 class PadStateAndActionTransformFn(DataTransformFn):
@@ -142,6 +205,32 @@ class ResizeImagesWithPadFn(DataTransformFn):
     def __call__(self, data: DataDict) -> DataDict:
         for img_key in self.mapping.keys():
             data[img_key] = resize_with_pad(data[img_key], self.height, self.width, self.mode)
+        return data
+
+
+@DataTransformFn.register_subclass("resize_to_long_side")
+@dataclass
+class ResizeImagesToLongSideFn(DataTransformFn):
+    """Preserve aspect ratio while resizing the longest side, without padding."""
+
+    long_side: int
+    mode: str = "bilinear"
+    mapping: dict[str, str] = field(default_factory=dict)
+
+    def __post_init__(self):
+        if self.long_side <= 0:
+            raise ValueError(f"long_side must be positive, got {self.long_side}")
+
+    def hydrate(
+        self, dataset: LeRobotDataset | StreamingLeRobotDataset
+    ) -> ResizeImagesToLongSideFn:
+        robot_type = dataset.meta.robot_type
+        schema = get_schema(robot_type)
+        return replace(self, mapping=schema.image_mapping)
+
+    def __call__(self, data: DataDict) -> DataDict:
+        for img_key in self.mapping.keys():
+            data[img_key] = resize_to_long_side(data[img_key], self.long_side, self.mode)
         return data
 
 
@@ -237,13 +326,11 @@ class RemapImageKeyTransformFn(DataTransformFn):
         for old_key, new_key in self.mapping.items():
             data[new_key] = data.pop(old_key)
             data[f"{new_key}_mask"] = torch.tensor(True)
-        # create missing keys if necessary
-        if len(self.mapping) < 3:
-            data[f"{OBS_IMAGES}.image2"] = torch.ones_like(data[f"{OBS_IMAGES}.image0"])
-            data[f"{OBS_IMAGES}.image2_mask"] = torch.tensor(False)
-        if len(self.mapping) < 2:
-            data[f"{OBS_IMAGES}.image1"] = torch.ones_like(data[f"{OBS_IMAGES}.image0"])
-            data[f"{OBS_IMAGES}.image1_mask"] = torch.tensor(False)
+        # create missing keys if necessary (a schema may skip a slot, e.g. head->image0, right wrist->image2)
+        for index in (2, 1):
+            if f"{OBS_IMAGES}.image{index}" not in data:
+                data[f"{OBS_IMAGES}.image{index}"] = torch.ones_like(data[f"{OBS_IMAGES}.image0"])
+                data[f"{OBS_IMAGES}.image{index}_mask"] = torch.tensor(False)
         return data
 
 
@@ -386,19 +473,139 @@ class UnNormalizeTransformFn(DataTransformFn):
         return data
 
 
+@DataTransformFn.register_subclass("quat_to_rot6d")
+@dataclass
+class QuatToRot6dTransformFn(DataTransformFn):
+    """
+    Replace xyzw / wxyz quaternion and xyz euler slices of the state/action by rot6d (pytorch3d rows).
+
+    Driven by the schema's ``quat_to_rot6d`` / ``quat_wxyz_to_rot6d`` / ``euler_to_rot6d`` (slices of the raw state, or action,
+    keys concatenated); a no-op for schemas without them. Must run before ``delta_action``, which then
+    sees rot6d poses. Examples: hy_umi [[3, 7], [11, 15]] turns [16] into [20]; DROID's euler [[3, 6]]
+    turns its [6] cartesian key into [9] and leaves the gripper key alone.
+    """
+
+    slices: Optional[list[list[int]]] = None
+    euler_slices: Optional[list[list[int]]] = None
+    wxyz_slices: Optional[list[list[int]]] = None
+    keys: list[str] = field(default_factory=list)
+    state_keys: list[str] = field(default_factory=list)
+
+    def hydrate(self, dataset: LeRobotDataset | StreamingLeRobotDataset) -> QuatToRot6dTransformFn:
+        schema = get_schema(dataset.meta.robot_type)
+        return replace(
+            self, slices=schema.quat_to_rot6d, euler_slices=schema.euler_to_rot6d,
+            wxyz_slices=schema.quat_wxyz_to_rot6d,
+            keys=schema.get_state_keys() + schema.get_action_keys(), state_keys=schema.get_state_keys(),
+        )
+
+    def __call__(self, data: DataDict) -> DataDict:
+        if not self.slices and not self.euler_slices and not self.wxyz_slices:
+            return data
+        for keys in (self.state_keys, [key for key in self.keys if key not in self.state_keys]):
+            for key, offset, width, _ in _key_spans(data, keys):
+                quats = _local_slices(self.slices, offset, width)
+                eulers = _local_slices(self.euler_slices, offset, width)
+                wxyz = _local_slices(self.wxyz_slices, offset, width)
+                conversions = sorted(
+                    [(*span, quat_xyzw_to_matrix) for span in quats]
+                    + [(*span, euler_xyz_to_matrix) for span in eulers]
+                    + [(*span, quat_wxyz_to_matrix) for span in wxyz]
+                )
+                if not conversions:
+                    continue
+                x, parts, cursor = data[key], [], 0
+                for start, end, to_matrix in conversions:
+                    parts += [x[..., cursor:start], matrix_to_rot6d(to_matrix(x[..., start:end]))]
+                    cursor = end
+                data[key] = torch.cat([*parts, x[..., cursor:]], dim=-1)
+        return data
+
+
+@DataTransformFn.register_subclass("canonicalize_eef")
+@dataclass
+class CanonicalizeEEFTransformFn(DataTransformFn):
+    """
+    Bring a dataset's end-effector conventions to the canonical ones before the delta.
+
+    Driven by the schema (a no-op for schemas without these fields), on the state and the action keys
+    (slices index each group's keys concatenated; ``canonical_reorder`` needs a single key):
+    ``canonical_reorder`` first moves slices to the canonical layout (e.g. left arm first), before the
+    FAST tokenizer sees them, unlike ``action_reorder``; ``tool_frame_rotation`` C then right-multiplies
+    each ``relative_pose_slices`` rotation (R <- R @ C, the same physical pose expressed in the canonical
+    x-forward / y-left / z-up end-effector frame), and ``negate_slices`` are multiplied by -1.
+    Must run after ``quat_to_rot6d`` and before ``delta_action``.
+    """
+
+    reorder: Optional[list[list[int]]] = None
+    rotation: Optional[list[list[float]]] = None
+    pose_slices: Optional[list[list[int]]] = None
+    negate_slices: Optional[list[list[int]]] = None
+    keys: list[str] = field(default_factory=list)
+    state_keys: list[str] = field(default_factory=list)
+
+    def hydrate(self, dataset: LeRobotDataset | StreamingLeRobotDataset) -> CanonicalizeEEFTransformFn:
+        schema = get_schema(dataset.meta.robot_type)
+        return replace(
+            self, reorder=schema.canonical_reorder, rotation=schema.tool_frame_rotation,
+            pose_slices=schema.relative_pose_slices, negate_slices=schema.negate_slices,
+            keys=schema.get_state_keys() + schema.get_action_keys(), state_keys=schema.get_state_keys(),
+        )
+
+    def __call__(self, data: DataDict) -> DataDict:
+        if not self.reorder and not self.rotation and not self.negate_slices:
+            return data
+        for keys in (self.state_keys, [key for key in self.keys if key not in self.state_keys]):
+            if self.reorder and len(keys) != 1:
+                raise ValueError(f"canonical_reorder needs a single state/action key, got {keys}")
+            for key, offset, width, scalar in _key_spans(data, keys):
+                poses = _local_slices(self.pose_slices, offset, width) if self.rotation else []
+                negates = _local_slices(self.negate_slices, offset, width)
+                if not (self.reorder or poses or negates):
+                    continue
+                x = data[key].clone()
+                x = x.unsqueeze(-1) if scalar else x
+                if self.reorder:
+                    src, x = x, torch.zeros_like(x)
+                    for src_start, src_end, dst_start, dst_end in self.reorder:
+                        x[..., dst_start:dst_end] = src[..., src_start:src_end]
+                for start, end in poses:
+                    rotation = torch.tensor(self.rotation, dtype=x.dtype, device=x.device)
+                    x[..., start + 3:end] = matrix_to_rot6d(rot6d_to_matrix(x[..., start + 3:end]) @ rotation)
+                for start, end in negates:
+                    x[..., start:end] = -x[..., start:end]
+                data[key] = x.squeeze(-1) if scalar else x
+        return data
+
+
 @DataTransformFn.register_subclass("delta_action")
 @dataclass
 class DeltaActionTransformFn(DataTransformFn):
+    """
+    action -= state on the schema's action_mask dims.
+
+    The schema's ``relative_pose_slices`` (pose9 = [x, y, z, rot6d]) are excluded from the mask and
+    replaced by the pose of action[t+k] in the end-effector frame of state[t] (see
+    ``lerobot.utils.rotation.relative_pose_rot6d``), since rot6d cannot be subtracted elementwise.
+    """
 
     mask: Optional[list[bool]] = None
     mapping: dict[str, list[str]] = field(default_factory=dict)
     robot_type: Optional[str] = None
+    relative_pose_slices: Optional[list[list[int]]] = None
 
     def hydrate(self, dataset: LeRobotDataset | StreamingLeRobotDataset) -> DeltaActionTransformFn:
         schema = get_schema(dataset.meta.robot_type)
         mapping = schema.feature_mapping
         mask = schema.action_mask
-        return replace(self, mapping=mapping, mask=mask, robot_type=dataset.meta.robot_type)
+        if schema.relative_pose_slices:
+            mask = mask.clone()
+            for start, end in schema.relative_pose_slices:
+                mask[start:end] = False
+        return replace(
+            self, mapping=mapping, mask=mask, robot_type=dataset.meta.robot_type,
+            relative_pose_slices=schema.relative_pose_slices,
+        )
 
     def __call__(self, data: DataDict) -> DataDict:
         # only extrat OBS_STATE and ACTION
@@ -410,6 +617,8 @@ class DeltaActionTransformFn(DataTransformFn):
         action = torch.cat(action_list, dim=-1)
         mask = self.mask if self.mask is not None else torch.tensor([True] * state.shape[-1])
         action -= torch.where(mask, state, 0)[None]
+        for start, end in self.relative_pose_slices or ():
+            action[..., start:end] = relative_pose_rot6d(state[None, ..., start:end], action[..., start:end])
         sid, eid = 0, 0
         for i, key in enumerate(action_keys):
             eid += size[i]
@@ -503,22 +712,33 @@ class ReorderStateActionTransform(DataTransformFn):
         return data
 
 
+# Written by util_scripts/build_episode_language.py: per-episode instruction pool + cleaned segments.
+EPISODE_LANGUAGE_FILENAME = "episodes_language.jsonl"
+
+
 @DataTransformFn.register_subclass("load_action_text_from_jsonl")
 @dataclass
 class LoadActionTextFromJsonlTransformFn(DataTransformFn):
-    """Load action_text and language_memory from episodes_detailed_task.jsonl by episode/frame index."""
+    """Load the segment annotation at (episode, frame): action_text, language_memory, scene_caption and
+    the previous segment's action_text."""
 
     annotations_file: str = ""
     output_key: str = "sub_task"
     memory_output_key: str = "language_memory"
-    _cache: dict[int, tuple[list[int], list[tuple[int, int, str, str]]]] = field(default_factory=dict, init=False, repr=False)
+    scene_output_key: str = "scene_caption"
+    previous_output_key: str = "previous_sub_task"
+    # Looked up under <root>/meta in this order when annotations_file is unset.
+    annotation_filenames: tuple[str, ...] = ("episodes_detailed_task.jsonl",)
+    _cache: dict[int, tuple[list[int], list[tuple[int, int, str, str, str]]]] = field(
+        default_factory=dict, init=False, repr=False
+    )
     _loaded: bool = field(default=False, init=False, repr=False)
 
     def hydrate(self, dataset: LeRobotDataset | StreamingLeRobotDataset) -> LoadActionTextFromJsonlTransformFn:
         if not self.annotations_file:
-            repo_root = Path(str(getattr(dataset, "root", "")))
-            candidate = repo_root / "meta" / "episodes_detailed_task.jsonl"
-            if candidate.exists():
+            meta_dir = Path(str(getattr(dataset, "root", ""))) / "meta"
+            candidate = next((meta_dir / name for name in self.annotation_filenames if (meta_dir / name).exists()), None)
+            if candidate is not None:
                 obj = replace(self, annotations_file=str(candidate))
                 obj._load_cache()
                 return obj
@@ -544,9 +764,9 @@ class LoadActionTextFromJsonlTransformFn(DataTransformFn):
                 ep_idx = int(obj["episode_index"])
                 segments = sorted(
                     [
-                        (int(s["start_frame"]), int(s["end_frame"]),
-                         s.get("action_text", ""), s.get("language_memory", ""))
-                        for s in obj.get("action_config", [])
+                        (int(s["start_frame"]), int(s["end_frame"]), s.get("action_text") or "",
+                         s.get("language_memory") or "", s.get("scene_caption") or "")
+                        for s in obj.get("action_config") or []
                     ],
                     key=lambda x: x[0],
                 )
@@ -568,10 +788,62 @@ class LoadActionTextFromJsonlTransformFn(DataTransformFn):
         starts, segments = cached
         pos = bisect.bisect_right(starts, fr_idx) - 1
         if pos >= 0:
-            start, end, action_text, language_memory = segments[pos]
+            start, end, action_text, language_memory, scene_caption = segments[pos]
             if start <= fr_idx < end:
                 data[self.output_key] = action_text
                 data[self.memory_output_key] = language_memory
+                data[self.scene_output_key] = scene_caption
+                # The last finished subtask; empty inside the first segment.
+                data[self.previous_output_key] = segments[pos - 1][2] if pos > 0 else ""
+        return data
+
+
+@DataTransformFn.register_subclass("load_episode_instruction")
+@dataclass
+class LoadEpisodeInstructionTransformFn(DataTransformFn):
+    """Replace data['task'] with a random instruction from the episode's pool in meta/episodes_language.jsonl.
+
+    ``instructions: []`` blanks the task (rendered as no Task); ``null`` keeps the dataset's per-frame task
+    (hy_umi's multi-task episodes).  Without the sidecar the parquet task is kept and a warning is logged.
+    """
+
+    annotations_file: str = ""
+    output_key: str = "task"
+    _instructions: dict[int, list[str] | None] = field(default_factory=dict, init=False, repr=False)
+    _loaded: bool = field(default=False, init=False, repr=False)
+
+    def hydrate(self, dataset: LeRobotDataset | StreamingLeRobotDataset) -> LoadEpisodeInstructionTransformFn:
+        if not self.annotations_file:
+            candidate = Path(str(getattr(dataset, "root", ""))) / "meta" / EPISODE_LANGUAGE_FILENAME
+            if not candidate.exists():
+                logging.warning(f"{getattr(dataset, 'repo_id', candidate)}: no {EPISODE_LANGUAGE_FILENAME}, "
+                                "keeping the parquet task")
+            else:
+                obj = replace(self, annotations_file=str(candidate))
+                obj._load_cache()
+                return obj
+        self._load_cache()
+        return self
+
+    def _load_cache(self) -> None:
+        if self._loaded:
+            return
+        self._loaded = True
+        if not self.annotations_file:
+            return
+        with Path(self.annotations_file).open("r", encoding="utf-8") as f:
+            for line in f:
+                if line.strip():
+                    obj = json.loads(line)
+                    self._instructions[int(obj["episode_index"])] = obj.get("instructions")
+
+    def __call__(self, data: DataDict) -> DataDict:
+        ep = data.get("episode_index")
+        if not self._instructions or ep is None:
+            return data
+        instructions = self._instructions.get(int(ep.item()) if isinstance(ep, torch.Tensor) else int(ep))
+        if instructions is not None:
+            data[self.output_key] = random.choice(instructions) if instructions else ""
         return data
 
 
@@ -588,3 +860,5 @@ class ResizeVQAImagesWithPadFn(DataTransformFn):
             if k.startswith(OBS_IMAGES) or k == OBS_IMAGE or "image" in k:
                  data[k] = resize_with_pad(v, self.height, self.width, self.mode)
         return data
+
+

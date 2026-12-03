@@ -1,0 +1,24 @@
+# X2Real desktop: six joints plus gripper per arm, left then right.
+robot_type: x2robot_dreamzero_dual_arm_joint
+# Delta joints; the gripper targets remain absolute.
+action_mask_spec: [6, -1, 6, -1]
+# Match the pretrained dual-arm joint layout (two 8-dimensional arm slots).
+action_reorder:
+  - [0, 6, 0, 6]
+  - [6, 7, 7, 8]
+  - [7, 13, 8, 14]
+  - [13, 14, 15, 16]
+state_reorder:
+  - [0, 6, 0, 6]
+  - [6, 7, 7, 8]
+  - [7, 13, 8, 14]
+  - [13, 14, 15, 16]
+feature_mapping:
+  observation.state: [observation.state]
+  action: [action]
+image_mapping:
+  observation.images.faceImg: observation.images.image0
+  observation.images.leftImg: observation.images.image1
+  observation.images.rightImg: observation.images.image2
+action_mode: joint
+description: "X2Real desktop dual-arm joint positions and grippers"

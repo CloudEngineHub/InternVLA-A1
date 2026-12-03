@@ -1,6 +1,13 @@
 # fast umi single
 robot_type: fastumi-single
-action_mask_spec: [3,-5]
+# raw state/action [8]: [x,y,z,qx,qy,qz,qw,gripper_width], gripper 0-1 (1 = open)
+# end-effector frame is already canonical (x forward, y left, z up); world = episode-start pose
+# after quat_to_rot6d [10]: [x,y,z,rot6d(6),gripper]
+quat_to_rot6d: [[3, 7]]
+relative_pose_slices: [[0, 9]]
+action_mask_spec: [9, -1]
+# world frames differ across UMI datasets: the model only sees the gripper of the state
+state_pad_slices: [[0, 9]]
 feature_mapping:
   observation.state:
     - observation.state

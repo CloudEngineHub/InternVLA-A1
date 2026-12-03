@@ -89,7 +89,7 @@ This repository currently provides a RoboTwin fine-tuning launch script. For a c
 Example command after editing your copied launch script:
 
 ```bash
-conda activate internvla_a1_5
+conda activate sagevla
 bash launch/internvla_a15_finetune_robotwin.sh
 ```
 

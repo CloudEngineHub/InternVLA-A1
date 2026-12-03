@@ -80,6 +80,64 @@ def resize_with_pad(
     return image_padded.squeeze(0) if squeeze_back else image_padded
 
 
+def resize_to_long_side(
+    image: torch.Tensor,
+    long_side: int,
+    mode: str = "bilinear",
+) -> torch.Tensor:
+    """Resize an image so its longest side has exactly ``long_side`` pixels.
+
+    The aspect ratio is preserved and no padding or cropping is applied.
+    Supports both ``[C, H, W]`` and ``[B, C, H, W]`` tensors.
+    """
+    if long_side <= 0:
+        raise ValueError(f"long_side must be positive, got {long_side}")
+
+    if image.ndim == 3:
+        image = image.unsqueeze(0)
+        squeeze_back = True
+    elif image.ndim == 4:
+        squeeze_back = False
+    else:
+        raise ValueError(f"Expected tensor of shape [C,H,W] or [B,C,H,W], got {image.shape}")
+
+    _, _, height, width = image.shape
+    if height <= 0 or width <= 0:
+        raise ValueError(f"Image dimensions must be positive, got {(height, width)}")
+
+    current_long_side = max(height, width)
+    if current_long_side == long_side:
+        return image.squeeze(0) if squeeze_back else image
+
+    scale = long_side / current_long_side
+    new_height = long_side if height >= width else max(1, int(round(height * scale)))
+    new_width = long_side if width >= height else max(1, int(round(width * scale)))
+
+    resized = F.interpolate(
+        image,
+        size=(new_height, new_width),
+        mode=mode,
+        align_corners=False if mode == "bilinear" else None,
+    ).clamp(0.0, 1.0)
+
+    return resized.squeeze(0) if squeeze_back else resized
+
+
+def pad_to_multiple(image: torch.Tensor, multiple: int) -> torch.Tensor:
+    """Zero-pad the bottom and right edges so H and W are multiples of ``multiple``.
+
+    Content stays at the top-left, unscaled; already-divisible sizes are returned as is.
+    Supports both ``[C, H, W]`` and ``[B, C, H, W]`` tensors.
+    """
+    if multiple <= 0:
+        raise ValueError(f"multiple must be positive, got {multiple}")
+    height, width = image.shape[-2:]
+    pad_h, pad_w = -height % multiple, -width % multiple
+    if pad_h == 0 and pad_w == 0:
+        return image
+    return F.pad(image, (0, pad_w, 0, pad_h), value=0.0)
+
+
 def resize_center_crop(
     image: torch.Tensor,
     target_h: int,

@@ -1,0 +1,26 @@
+# Tencent Hy-Embodied UMI (hy_umi), dual-arm handheld gripper, Lance-backed images
+robot_type: hy_umi
+# raw state/action [16]: left [x,y,z,qx,qy,qz,qw,gripper] + right [...]
+# after quat_to_rot6d [20]: left [x,y,z,rot6d(6),gripper] + right [...]
+quat_to_rot6d: [[3, 7], [11, 15]]
+# delta mode: each arm's pose9 is expressed in the end-effector frame of state[t]; gripper stays absolute
+relative_pose_slices: [[0, 9], [10, 19]]
+action_mask_spec: [9, -1, 9, -1]
+# hy end-effector frame is x left, y up, z forward (wrist-camera hand-eye check); R @ C gives the
+# canonical x forward, y left, z up shared with fastumi / HiFi-UMI
+tool_frame_rotation: [[0, 1, 0], [0, 0, 1], [1, 0, 0]]
+# hy gripper grows when closing (0-90); canonical is larger = more open
+negate_slices: [[9, 10], [19, 20]]
+# world frames differ across UMI datasets: the model only sees the grippers of the state
+state_pad_slices: [[0, 9], [10, 19]]
+feature_mapping:
+  observation.state:
+    - observation.state
+  action:
+    - action
+image_mapping:
+  observation.images.cam_high: observation.images.image0
+  observation.images.cam_left_wrist: observation.images.image1
+  observation.images.cam_right_wrist: observation.images.image2
+action_mode: end_effector
+description: "hy_umi dual-arm UMI, EEF pose with rot6d"

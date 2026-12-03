@@ -66,6 +66,9 @@ class TrainPipelineConfig(HubMixin):
     checkpoint_path: Path | None = field(init=False, default=None)
     # Rename map for the observation to override the image and state keys
     rename_map: dict[str, str] = field(default_factory=dict)
+    # DeepSpeed ZeRO2 Muon partition ordering is part of the checkpoint recipe: resume needs the same world
+    # size and order ("balanced" spreads the Newton-Schulz cost evenly over ranks, "shape" keeps module order).
+    deepspeed_muon_parameter_order: str = "balanced"
 
     def validate(self) -> None:
         # HACK: We parse again the cli args here to get the pretrained paths if there was some.

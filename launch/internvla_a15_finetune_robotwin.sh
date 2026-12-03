@@ -4,16 +4,17 @@ set -euo pipefail
 ###############################################################################
 ################################# ENV config ##################################
 
-export HF_HOME=${HF_HOME}
+export HF_HOME="${HF_HOME:-$HOME/.cache/huggingface}"
 
-WANDB_TOKEN=${WANDB_TOKEN}
-CONDA_ROOT=${_CONDA_ROOT}
-CONDA_ENV=internvla_a1_5
+CONDA_ROOT="${CONDA_ROOT:-$HOME/miniconda3}"
+CONDA_ENV="${CONDA_ENV:-sagevla}"
 
-source ${CONDA_ROOT}/etc/profile.d/conda.sh
-conda activate ${CONDA_ENV}
+source "${CONDA_ROOT}/etc/profile.d/conda.sh"
+conda activate "${CONDA_ENV}"
 
-wandb login ${WANDB_TOKEN}
+if [[ -n "${WANDB_TOKEN:-}" ]]; then
+    wandb login "${WANDB_TOKEN}"
+fi
 
 ###############################################################################
 
@@ -32,9 +33,9 @@ NUM_PROCESSES=$((NODE_COUNT * PROC_PER_NODE))
 # export NCCL_SHM_DISABLE=1
 # export NCCL_ASYNC_ERROR_HANDLING=1
 # export TORCH_NCCL_BLOCKING_WAIT=1
-export CUDA_HOME="/usr/local/cuda-12.8"
-export LD_LIBRARY_PATH=$CUDA_HOME/lib64:$LD_LIBRARY_PATH
-export LD_LIBRARY_PATH=$CONDA_PREFIX/lib:$LD_LIBRARY_PATH
+export CUDA_HOME="${CUDA_HOME:-/usr/local/cuda-12.8}"
+export LD_LIBRARY_PATH="${CUDA_HOME}/lib64${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+export LD_LIBRARY_PATH="${CONDA_PREFIX}/lib:${LD_LIBRARY_PATH}"
 
 export PYTHONUNBUFFERED=1
 export OMP_NUM_THREADS=1
