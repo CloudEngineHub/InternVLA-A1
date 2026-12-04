@@ -23,13 +23,13 @@
       <img src="assets/platform_arx_acone.png" alt="ARX-ACONE" width="88%" /><br />
       <b>ARX-ACONE</b> (Dual-Arm Tabletop · ROS2)<br />
       <sub>Open-source hardware &amp; SDK: <a href="https://github.com/ARXroboticsX/A5_beta">A5 / AC One</a> · <a href="https://github.com/ARXroboticsX/ROS2_AC-one_Play">ROS2_AC-one_Play</a> · <a href="https://github.com/ARXroboticsX/ARX_Model/tree/master/AC%20one">URDF / CAD</a></sub><br />
-      <code>python deploy/infer_sagevla_a2.py --robot acone --ckpt checkpoints/SageVLA-A2-base --task "..."</code>
+      <code>python deploy/infer_sagevla_a2.py --robot acone --ckpt checkpoints/SageVLA-A2-base --task "Use the right arm to pick up the red cup and stack it into the blue cup"</code>
     </td>
     <td align="center" width="50%">
       <img src="assets/platform_arx_lift2.png" alt="ARX-LIFT2" width="88%" /><br />
       <b>ARX-LIFT2</b> (Mobile Bimanual Lift · ROS1)<br />
       <sub>Open-source hardware &amp; SDK: <a href="https://github.com/ARXroboticsX/LIFT">LIFT SDK</a> · <a href="https://github.com/ARXroboticsX/ARX_all_in_one_readme">Docs</a> · <a href="https://github.com/ARXroboticsX/ARX_Model/tree/master/LIFT2">URDF / CAD</a></sub><br />
-      <code>python deploy/infer_sagevla_a2.py --robot lift2 --ckpt checkpoints/SageVLA-A2-base --task "..."</code>
+      <code>python deploy/infer_sagevla_a2.py --robot lift2 --ckpt checkpoints/SageVLA-A2-base --task "Use the left arm to place the bread slice on the plate, then use the right arm to add the lettuce"</code>
     </td>
   </tr>
 </table>

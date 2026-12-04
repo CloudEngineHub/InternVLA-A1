@@ -1,14 +1,17 @@
 """Real-robot deployment of SageVLA-A2 on ARX ACone (ROS2) and ARX Lift-2 (ROS1).
 
     # Mode 1 (default): Text reasoning (Memory / Scene / Subtask) + continuous action chunk
-    python deploy/infer_sagevla_a2.py --robot acone --ckpt <pretrained_model> --task "Make a beef sandwich"
+    python deploy/infer_sagevla_a2.py --robot acone --ckpt <pretrained_model> \\
+        --task "Use the left arm to place the bread slice on the plate, then use the right arm to add the beef patty"
 
     # Mode 2: Text + future-image reasoning (IDM: imagine future view via IBQ, then act)
-    python deploy/infer_sagevla_a2.py --robot acone --ckpt <pretrained_model> --task "Make a beef sandwich" \\
+    python deploy/infer_sagevla_a2.py --robot acone --ckpt <pretrained_model> \\
+        --task "Use the right arm to pick up the starfruit and place it onto the plate to the right of the apple" \\
         --reasoning-mode text_image --save-future-dir outputs/deploy_future
 
     # Mode 3: Direct action only (no text or image generation; full CUDA-graph prefill + denoise)
-    python deploy/infer_sagevla_a2.py --robot acone --ckpt <pretrained_model> --task "Pour the liquid into the beaker" \\
+    python deploy/infer_sagevla_a2.py --robot acone --ckpt <pretrained_model> \\
+        --task "Use the right arm to grasp the cup and steadily pour the liquid into the glass beaker" \\
         --reasoning-mode none
 
 * Supports three inference modes via ``--reasoning-mode {text,text_image,none}`` (default: ``text``):

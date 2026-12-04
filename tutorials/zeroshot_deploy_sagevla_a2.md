@@ -52,14 +52,14 @@ By default (`--reasoning-mode text`), every replan decodes `Memory`, `Scene`, an
 python deploy/infer_sagevla_a2.py \
     --robot acone \
     --ckpt checkpoints/SageVLA-A2-base \
-    --task "Stack the red cup into the blue cup, then stack both into the yellow cup" \
+    --task "Use the right arm to pick up the red cup and stack it into the blue cup, then use the left arm to stack the blue cup into the yellow cup" \
     --track-memory
 
 # ARX-LIFT2 (ROS1)
 python deploy/infer_sagevla_a2.py \
     --robot lift2 \
     --ckpt checkpoints/SageVLA-A2-base \
-    --task "Assemble a vegetable sandwich on the plate" \
+    --task "Use the left arm to place the bottom bread slice onto the plate, use the right arm to add the lettuce and tomato slices on top, and use the left arm to cover it with the top bread slice" \
     --track-memory
 ```
 
@@ -71,7 +71,7 @@ In `text_image` mode (`inference_order="future_first"`), the VLM first generates
 python deploy/infer_sagevla_a2.py \
     --robot acone \
     --ckpt checkpoints/SageVLA-A2-base \
-    --task "Place the starfruit onto the plate to the right of the apple" \
+    --task "Use the right arm to pick up the starfruit from the table and place it onto the white plate to the right of the red apple" \
     --reasoning-mode text_image \
     --future-views 0 \
     --save-future-dir outputs/deploy_future
@@ -87,7 +87,7 @@ In `none` mode, both text reasoning and future-image decoding are skipped. Both 
 python deploy/infer_sagevla_a2.py \
     --robot acone \
     --ckpt checkpoints/SageVLA-A2-base \
-    --task "Pour the liquid from the cup into the glass beaker" \
+    --task "Use the right arm to grasp the blue cup, lift it above the glass beaker, and steadily pour the liquid into the beaker" \
     --reasoning-mode none \
     --pipelined
 ```
@@ -103,11 +103,14 @@ python deploy/infer_sagevla_a2.py \
   2. Press **Enter** to run policy warmup (and CUDA-graph capture) and start closed-loop execution.
   3. During execution, type **`r` + Enter** at any time to return the arms to home, clear the rolling 32-frame `HistoryBuffer`, and reset `Memory` for a new episode.
   4. Type **`e` + Enter** for a clean immediate stop.
-- **Writing Effective Zero-Shot Prompts:**
-  - Use clear, imperative English sentences naming object attributes (color, type, container) and target relations, e.g.:
-    - `"Pick up the green pear and put it into the bowl"`
-    - `"Open the drawer and place the block inside"`
-    - `"Pick up the cloth and cover the spill on the table"`
+- **Writing Effective Zero-Shot Prompts (Specify `left arm` / `right arm` & Detailed Steps):**
+  > [!TIP]
+  > **Be explicit about `left arm` / `right arm` and step-by-step subgoals.** Because SageVLA-A2's pre-training reasoning annotations explicitly supervise arm assignment and ordered manipulation steps, **detailed instructions that specify which arm manipulates which object and where it goes perform noticeably better** than short, underspecified prompts.
+  - Prefer detailed, arm-explicit imperative English prompts naming object attributes (color, shape, container) and sequential actions, e.g.:
+    - ✅ `"Use the left arm to pick up the green pear from the table and place it into the white bowl"` *(better than `"Put the pear in the bowl"`)*
+    - ✅ `"Use the right arm to pull open the bottom drawer handle, then use the left arm to pick up the wooden block and place it inside the drawer"` *(better than `"Put the block in the drawer"`)*
+    - ✅ `"Use the right arm to pick up the folded towel and place it flat over the liquid spill in the center of the table"` *(better than `"Cover the spill"`)*
+    - ✅ `"Use the left arm to hold the test-tube rack steady and use the right arm to transfer the red-capped tube into the front slot"`
 - **Smoother Execution & Replanning Frequency:**
   - By default (`--n-exec-steps 50`), the robot executes the full 50-step chunk (~1.67 s at 30 Hz) before replanning, which works naturally with `text` and `text_image` modes since the arms hold steady during reasoning.
   - For reactive tasks (`--reasoning-mode none`), add `--pipelined` (with defaults `--replan-ahead 15 --blend-steps 5`) so a background GPU thread predicts the next chunk while the arms finish the current one and crossfades smoothly across chunk boundaries.
