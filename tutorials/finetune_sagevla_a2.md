@@ -59,4 +59,4 @@ python tests/openloop_sagevla_a2.py --ckpt-path <checkpoint> --dataset-root data
 python deploy/infer_sagevla_a2.py --robot acone --ckpt <checkpoint> --task "Make a beef sandwich"
 ```
 
-The script replays the robot's own head camera as the history clip, captures the action-only prefill and the 10-step flow-matching loop as CUDA graphs, and optionally pipelines replanning (`--pipelined`). `--generate Memory Scene Subtask --track-memory` decodes the text reasoning on every replan and feeds the last finished subtask back as Memory. Press `r` + Enter to reset the arms, `e` + Enter to stop.
+The script replays the robot's own head camera as the history clip and supports `--reasoning-mode {text,text_image,none}` (`text` by default; pass `--reasoning-mode none` for action-only CUDA-graph prefill + denoise, or `--track-memory` to feed finished subtasks back as Memory; see the [Zero-Shot Deployment Tutorial](zeroshot_deploy_sagevla_a2.md)). Press `r` + Enter to reset the arms, `e` + Enter to stop.

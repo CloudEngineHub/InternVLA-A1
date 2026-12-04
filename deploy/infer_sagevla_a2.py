@@ -1,17 +1,25 @@
 """Real-robot deployment of SageVLA-A2 on ARX ACone (ROS2) and ARX Lift-2 (ROS1).
 
+    # Mode 1 (default): Text reasoning (Memory / Scene / Subtask) + continuous action chunk
     python deploy/infer_sagevla_a2.py --robot acone --ckpt <pretrained_model> --task "Make a beef sandwich"
 
-* One action-first VLM prefill over the history clip, the instruction and the current views, then
-  ``num_inference_steps`` Euler steps of the action expert alone against that KV cache.  No IBQ image
-  stage, so the IBQ codec is never loaded.  ``--generate Memory Scene Subtask`` adds the text reasoning
-  stage (greedy decode on every replan) before the action.
+    # Mode 2: Text + future-image reasoning (IDM: imagine future view via IBQ, then act)
+    python deploy/infer_sagevla_a2.py --robot acone --ckpt <pretrained_model> --task "Make a beef sandwich" \\
+        --reasoning-mode text_image --save-future-dir outputs/deploy_future
+
+    # Mode 3: Direct action only (no text or image generation; full CUDA-graph prefill + denoise)
+    python deploy/infer_sagevla_a2.py --robot acone --ckpt <pretrained_model> --task "Pour the liquid into the beaker" \\
+        --reasoning-mode none
+
+* Supports three inference modes via ``--reasoning-mode {text,text_image,none}`` (default: ``text``):
+  - ``text`` (default): greedy-decodes ``Memory``, ``Scene`` and ``Subtask`` in ``action_first`` order before
+    running the 10-step flow-matching action expert (no IBQ codec loaded).
+  - ``text_image``: decodes ``Memory / Scene / Subtask`` and imagines future camera views in ``future_first``
+    (IDM) order via the frozen IBQ codec before action decoding.
+  - ``none``: skips both text and image generation; both the VLM prefix (``PrefixGraph``) and the 10-step
+    Euler denoise loop (``FlowSampler``) are captured as CUDA graphs (~129 ms per chunk on an RTX 5090).
 * The history clip replays the robot's own head camera on the training grid ``t-15, t-30, ...``
   (``hist_slot_indices``), so an episode shorter than the full window simply has a shorter clip.
-* The denoise loop is captured once as a CUDA graph (``FlowSampler``): the prefix K/V are left-padded into
-  fixed-size buffers, so one capture serves every history depth; the action-only prefill is graphed too, one
-  graph per vision layout (``PrefixGraph``).  Both are checked against the model's own loop at warmup and
-  fall back to it on any disagreement.
 * Replanning can be pipelined (``--pipelined``): a worker thread predicts the next chunk while the arm
   executes the current one; the steps that went stale meanwhile are dropped.
 
@@ -52,8 +60,8 @@ from lerobot.policies.sagevla_a2.modeling_sagevla_a2 import (
 from lerobot.policies.sagevla_a2.tokenization_sagevla_a2 import (
     CTX_TOKEN_END,
     CTX_TOKEN_START,
-    ORDER_ACTION_FIRST,
     ContextSlot,
+    order_from_name,
 )
 from lerobot.policies.sagevla_a2.transform_sagevla_a2 import (
     PIXEL_VALUES_VIDEOS_KEY,
@@ -672,8 +680,40 @@ def parse_args():
     parser.add_argument("--norm-mode", choices=("mean_std", "q01_q99", "min_max"), default="mean_std")
     parser.add_argument("--pad-keys", nargs="*", default=(), help="dataset.pad_keys of the finetune (idle arm)")
     parser.add_argument("--no-history", action="store_true", help="do not replay the robot's own head frames")
-    parser.add_argument("--generate", nargs="*", default=(), choices=("Memory", "Scene", "Subtask"),
-                        help="language fields decoded on every replan (runs the prefix eagerly)")
+    parser.add_argument(
+        "--reasoning-mode",
+        choices=("text", "text_image", "none"),
+        default="text",
+        help="inference reasoning preset: 'text' (default, Memory/Scene/Subtask), "
+        "'text_image' (text + IBQ future-image imagination in future_first order), or 'none' (direct action only)",
+    )
+    parser.add_argument(
+        "--generate",
+        nargs="*",
+        default=None,
+        choices=("Memory", "Scene", "Subtask"),
+        help="override the language fields decoded on every replan (default follows --reasoning-mode)",
+    )
+    parser.add_argument(
+        "--inference-order",
+        choices=("action_first", "future_first"),
+        default=None,
+        help="override action_first vs future_first order (default follows --reasoning-mode)",
+    )
+    parser.add_argument(
+        "--future-views",
+        nargs="+",
+        type=int,
+        default=(0,),
+        choices=(0, 1, 2),
+        help="camera indices imagined in future_first mode (0=head, 1=left_wrist, 2=right_wrist)",
+    )
+    parser.add_argument(
+        "--save-future-dir",
+        type=Path,
+        default=None,
+        help="optional directory to save imagined future views as PNGs in future_first / text_image mode",
+    )
     parser.add_argument("--track-memory", action="store_true", help="feed the last finished Subtask back as Memory")
     parser.add_argument("--pipelined", action="store_true", help="predict the next chunk while executing")
     parser.add_argument("--n-exec-steps", type=int, default=50, help="actions of each chunk to execute")
@@ -683,19 +723,38 @@ def parse_args():
     return parser.parse_args()
 
 
+def resolve_reasoning_config(args):
+    preset_generate = () if args.reasoning_mode == "none" else ("Memory", "Scene", "Subtask")
+    preset_order = "future_first" if args.reasoning_mode == "text_image" else "action_first"
+    generate = preset_generate if args.generate is None else tuple(args.generate)
+    inference_order = preset_order if args.inference_order is None else args.inference_order
+    return generate, inference_order
+
+
 def main():
     args = parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", force=True)
     torch.backends.cuda.matmul.allow_tf32 = True
-    if args.track_memory and "Subtask" not in args.generate:
-        raise ValueError("--track-memory needs --generate ... Subtask")
+    generate_fields, inference_order = resolve_reasoning_config(args)
+    requested_order = order_from_name(inference_order)
+    future_views = tuple(dict.fromkeys(args.future_views))
+    if args.track_memory and "Subtask" not in generate_fields:
+        raise ValueError("--track-memory needs Subtask in --generate (e.g. --reasoning-mode text)")
+    logging.info(
+        "reasoning config: mode=%s | inference_order=%s | generate=%s%s",
+        args.reasoning_mode,
+        inference_order,
+        generate_fields or "none",
+        f" | future_views={future_views}" if inference_order == "future_first" else "",
+    )
     robot_cls = ROBOTS[args.robot]
     robot = robot_cls(OmegaConf.load(robot_cls.config_path))
     device = torch.device("cuda")
 
     config = PreTrainedConfig.from_pretrained(args.ckpt)
     config.device, config.dtype, config.attn_implementation = None, "bfloat16", "sdpa"
-    config.inference_order, config.future_first_probability = "action_first", 0.0
+    config.inference_order = inference_order
+    config.future_first_probability = 1.0 if inference_order == "future_first" else 0.0
     policy = SageVLAA2Policy.from_pretrained(args.ckpt, config=config).to(device).eval()
     model = policy.model
     print(policy)
@@ -745,23 +804,41 @@ def main():
         sample[OBS_STATE] = F.pad(state, (0, config.max_state_dim - state.shape[-1]))
         sample = reorder_state(sample)
         given = {"Memory": language_state["memory"]} if args.track_memory and language_state["memory"] else {}
-        # view_indices only picks the IBQ cond frames, which an action-first prefix never reaches.
-        generate = tuple(name for name in args.generate if name not in given)
-        return processor.build_inference(sample, history=slots, view_indices=(0,), language=given, generate=generate)
+        generate = tuple(name for name in generate_fields if name not in given)
+        return processor.build_inference(
+            sample,
+            history=slots,
+            inference_order=inference_order,
+            view_indices=future_views,
+            language=given,
+            generate=generate,
+        )
 
-    def eager_prefix(model_input):
+    replan_counter = 0
+
+    def eager_prefix(model_input, *, save_future=False):
+        nonlocal replan_counter
         batch = make_batch(model_input, device=device)
         with torch.no_grad(), _inference_autocast(model):
-            past_key_values, attention_mask, anchor, _, subtask_ids = model._prefix_stage(
-                batch, requested_order=ORDER_ACTION_FIRST
+            past_key_values, attention_mask, anchor, future_tokens, subtask_ids = model._prefix_stage(
+                batch, requested_order=requested_order
             )
         if subtask_ids is not None:
             language_state["segment"] = parse_language_segment(model.decode_subtasks(subtask_ids)[0])
+        if save_future and future_tokens and args.save_future_dir is not None:
+            from PIL import Image
+
+            args.save_future_dir.mkdir(parents=True, exist_ok=True)
+            for camera, image in model.decode_future_images(future_tokens).items():
+                frame = (image[0].float().clamp(0, 1).permute(1, 2, 0).cpu().numpy() * 255).astype(np.uint8)
+                out_path = args.save_future_dir / f"replan_{replan_counter:04d}_cam{camera}.png"
+                Image.fromarray(frame).save(out_path)
+            replan_counter += 1
         return past_key_values, attention_mask, anchor, batch[OBS_STATE].to(torch.float32)
 
     sampler, prefix_graph = None, None
 
-    def predict_chunk(obs, slots):
+    def predict_chunk(obs, slots, *, is_warmup=False):
         """Absolute ``[chunk_size, action_dim]`` chunk for ``obs`` plus stage timings."""
         timings, start = {}, time.perf_counter()
         model_input = build_model_input(obs, slots)
@@ -769,9 +846,9 @@ def main():
         start = time.perf_counter()
         graphed = prefix_graph is not None and prefix_graph.run(prefix_graph.prepare(model_input))
         if not graphed:
-            past_key_values, attention_mask, anchor, state = eager_prefix(model_input)
+            past_key_values, attention_mask, anchor, state = eager_prefix(model_input, save_future=not is_warmup)
             subtask = language_state["segment"].get("Subtask")
-            if subtask and subtask != language_state["subtask"]:
+            if not is_warmup and subtask and subtask != language_state["subtask"]:
                 logging.info("language segment: %s", language_state["segment"])
                 if args.track_memory and language_state["subtask"]:
                     language_state["memory"] = language_state["subtask"]
@@ -805,13 +882,17 @@ def main():
                     for i in range(config.context_slot_count)]
     depths = [0] if args.no_history else [0, len(full_history)]
     for depth in depths:
-        _, timings = predict_chunk(warmup_obs, full_history[:depth])
+        _, timings = predict_chunk(warmup_obs, full_history[:depth], is_warmup=True)
         logging.info("warmup with %d history frames: %s", depth, {k: f"{v * 1e3:.0f}ms" for k, v in timings.items()})
+    language_state.update(segment={}, subtask=None, memory=None)
     if not args.no_cuda_graph:
         model_input = build_model_input(warmup_obs, full_history[: depths[-1]])
         past_key_values, attention_mask, anchor, state = eager_prefix(model_input)
+        language_state.update(segment={}, subtask=None, memory=None)
+        # Leave headroom for variable-length text reasoning tokens (~max_subtask_tokens) on top of warmup prefix.
+        headroom = config.max_subtask_tokens + 64
         candidate = FlowSampler(model, num_steps=config.num_inference_steps,
-                                max_prefix_len=max(attention_mask.shape[1], config.max_prompt_tokens) + 64)
+                                max_prefix_len=max(attention_mask.shape[1], config.max_prompt_tokens) + headroom)
         try:
             candidate.load(past_key_values, attention_mask, anchor, state)
             candidate.capture()
@@ -823,7 +904,7 @@ def main():
             sampler = candidate if diff <= GRAPH_TOLERANCE else None
         except Exception:  # noqa: BLE001
             logging.exception("CUDA graph capture failed; using eager denoise")
-        if sampler is not None and not args.generate:  # the prefix graph covers the action-only prompt
+        if sampler is not None and not generate_fields and inference_order == "action_first":
             prefix_graph = capture_prefix_graphs(
                 model, sampler, (build_model_input(warmup_obs, full_history[:depth])
                                  for depth in range(depths[-1] + 1)),
