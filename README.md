@@ -1,12 +1,12 @@
-# SageVLA-A2: Towards Zero-Shot Instruction Following
+# SageVLA-A2: Zero-Shot Instruction Following with Unified Autoregressive Reasoning
 
 ![SageVLA-A2 teaser](assets/sagevla_a2_teaser.png)
 
-<!-- TODO: paper / project page / video links once released -->
 [![Paper](https://img.shields.io/badge/Paper-coming_soon-lightgrey.svg)](#)
-[![Project Page](https://img.shields.io/badge/Website-coming_soon-lightgrey.svg)](#)
-[![Video](https://img.shields.io/badge/Video-coming_soon-lightgrey.svg)](#)
-[![HuggingFace](https://img.shields.io/badge/Model-HuggingFace-blue?logo=huggingface)](https://huggingface.co/collections/InternRobotics/sagevla-a2)
+[![Project Page](https://img.shields.io/badge/Website-Project_Page-blue.svg)](https://sage-physicalai.github.io/sagevla-a2/)
+[![Videos](https://img.shields.io/badge/Videos-Demos-orange.svg)](https://sage-physicalai.github.io/sagevla-a2/#zero-shot)
+[![HuggingFace](https://img.shields.io/badge/Models-HuggingFace-blue?logo=huggingface)](https://huggingface.co/collections/InternRobotics/sagevla-a2)
+[![Policy API](https://img.shields.io/badge/API-PAI_Router-teal.svg)](https://pai-router.shlab.org.cn/)
 [![License](https://img.shields.io/badge/License-CC_BY--NC--SA_4.0-lightgrey.svg)](LICENSE)
 
 > [!NOTE]
@@ -22,11 +22,11 @@
 - *The Reasoning:* From a 32-frame head-camera history, the instruction and the current views, the VLM reasons in text (`Memory`, `Scene`, `Subtask`) and in images: it predicts the future views after the action (forward dynamics, FDM) or the action after imagining the future (inverse dynamics, IDM), with FAST action tokens and IBQ image tokens on one next-token objective.
 - *The Output:* By default the expert directly integrates a 50-step action chunk from the cached prefix (~130 ms on an RTX 5090); text reasoning and future-first imagination are optional inference modes.
 
-> Pretrained on ~18k hours of robot data, one **SageVLA-A2** checkpoint follows unseen instructions on ARX ACone and ARX Lift-2, and recovers from failed grasps through its memory.
+> Pretrained on ~18k hours of robot demonstrations and ~3M multimodal QA pairs, one **SageVLA-A2** checkpoint follows unseen instructions zero-shot on ARX ACone and ARX Lift-2, and recovers from failed grasps through visual history.
 
-| X2Real Desktop Reasoning | X2Real Desktop Manipulation | X2Real Mobile | RoboDojo (mean) | WET-OP Bench (all) |
+| [X2Real](https://x2robot.com/en/pages/x2real) Desktop Reasoning | [X2Real](https://x2robot.com/en/pages/x2real) Desktop Manipulation | [X2Real](https://x2robot.com/en/pages/x2real) Mobile | [RoboDojo](https://robodojo-benchmark.com/) (mean) | [WET-OP Bench](https://sage-physicalai.github.io/Wet-OP-Bench-doc/) (all) |
 |--------------|--------|-------------|------------|--------|
-| 68.2 / 77.7 | 52.3 / 59.2 | 76.7 / 87.7 | 26.5 / 32.3 | 26.4 / 53.5 |
+| 68.8 / 77.7 | 52.3 / 59.2 | 76.7 / 87.7 | 26.5 / 32.3 | 26.4 / 53.5 |
 
 <sub>Success rate / score (%), obtained with the benchmark-specific fine-tuned checkpoints.</sub>
 
@@ -47,12 +47,12 @@ We are actively organizing and releasing the remaining tutorials, benchmarks, an
 - [x] Release SageVLA-A2 pre-training (DeepSpeed ZeRO-2 + Muon), general / RoboTwin fine-tuning, and inference code
 - [x] Release RoboTwin 2.0, open-loop, and real-robot (ARX ACone / Lift-2) evaluation entries
 - [x] Release SageVLA-A2-base
-- [x] Release the fine-tuned checkpoints (RoboDojo, X2Real, WET-OP Bench)
+- [x] Release the fine-tuned checkpoints ([WET-OP Bench](https://huggingface.co/InternRobotics/SageVLA-A2-WET-OP), [RoboDojo](https://huggingface.co/InternRobotics/SageVLA-A2-RoboDojo), [X2Real Desktop](https://huggingface.co/InternRobotics/SageVLA-A2-X2Real-Desktop), [X2Real Mobile](https://huggingface.co/InternRobotics/SageVLA-A2-X2Real-Mobile))
+- [x] Release the [project page](https://sage-physicalai.github.io/sagevla-a2/), real-robot demo videos, and [public Policy API](https://pai-router.shlab.org.cn/)
 - [ ] **[Priority]** Release the **zero-shot direct deployment** tutorial doc under [`tutorials/`](tutorials/)
 - [ ] **[Priority]** Support **SageVLA-A2** evaluation on **RoboDojo**, **X2Real**, and **WET-OP Bench** under [`evaluation/`](evaluation/)
 - [ ] **[Priority]** Release fine-tuning scripts for **RoboDojo**, **X2Real**, and **WET-OP Bench** under [`launch/`](launch/)
-- [ ] Release the paper, project page, and videos
-- [ ] Release the public inference API
+- [ ] Release the technical report and overview video
 - [ ] Release the multimodal QA co-training data and recipe
 
 ## Table of Contents
@@ -126,11 +126,11 @@ actions, future_tokens, language_ids = policy.model.sample_actions(
 All code within this repo is released under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Please consider citing our project if it helps your research.
 
 ```BibTeX
-@misc{sagevla_a2,
-  title        = {SageVLA-A2: Towards Zero-Shot Instruction Following},
-  author       = {SageVLA-A2 team},
+@misc{sagevla_a2_2026,
+  title        = {SageVLA-A2: Zero-Shot Instruction Following with Unified Autoregressive Reasoning},
+  author       = {Ma, Haoxiang and Jiang, Jiahao and He, Liqun and Xu, Xiaoxu and Zhou, Yuxiang and He, Ziyan and Cao, Jiafei and Peng, Jiaqi and Liu, Hangxu and others},
   year         = {2026},
-  howpublished = {\url{https://github.com/Sage-PhysicalAI/SageVLA-A-series}}
+  howpublished = {\url{https://sage-physicalai.github.io/sagevla-a2/}}
 }
 
 @article{internvla_a15,
