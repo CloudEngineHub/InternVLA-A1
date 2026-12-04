@@ -14,36 +14,48 @@
 
 ## Highlights
 
-> Pre-trained on ~18k hours of robot demonstrations and ~3M multimodal QA pairs, a single **SageVLA-A2** checkpoint follows unseen instructions zero-shot on ARX ACone and ARX Lift-2, recovers from failed grasps via visual history, and transfers cleanly through fine-tuning.
+> [!TIP]
+> **Out-of-the-Box Zero-Shot Real-Robot Deployment:** If you have an **ARX-ACONE** or **ARX-LIFT2** ([ARX Robotics / 方舟无限](https://github.com/ARXroboticsX)), you can deploy the pre-trained **[`SageVLA-A2-base`](https://huggingface.co/InternRobotics/SageVLA-A2-base)** checkpoint **directly without any task-specific data collection or fine-tuning** via [`deploy/infer_sagevla_a2.py`](deploy/infer_sagevla_a2.py) to execute novel natural-language instructions and recover from failed grasps using visual memory. *(A step-by-step zero-shot deployment tutorial will be added to [`tutorials/`](tutorials/) soon.)*
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/platform_arx_acone.png" alt="ARX-ACONE" width="88%" /><br />
+      <b>ARX-ACONE</b> (Dual-Arm Tabletop · ROS2)<br />
+      <sub>Open-source hardware &amp; SDK: <a href="https://github.com/ARXroboticsX/A5_beta">A5 / AC One</a> · <a href="https://github.com/ARXroboticsX/ROS2_AC-one_Play">ROS2_AC-one_Play</a> · <a href="https://github.com/ARXroboticsX/ARX_Model/tree/master/AC%20one">URDF / CAD</a></sub><br />
+      <code>python deploy/infer_sagevla_a2.py --robot acone --ckpt InternRobotics/SageVLA-A2-base --task "..."</code>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/platform_arx_lift2.png" alt="ARX-LIFT2" width="88%" /><br />
+      <b>ARX-LIFT2</b> (Mobile Bimanual Lift · ROS1)<br />
+      <sub>Open-source hardware &amp; SDK: <a href="https://github.com/ARXroboticsX/LIFT">LIFT SDK</a> · <a href="https://github.com/ARXroboticsX/ARX_all_in_one_readme">Docs</a> · <a href="https://github.com/ARXroboticsX/ARX_Model/tree/master/LIFT2">URDF / CAD</a></sub><br />
+      <code>python deploy/infer_sagevla_a2.py --robot lift2 --ckpt InternRobotics/SageVLA-A2-base --task "..."</code>
+    </td>
+  </tr>
+</table>
 
 ![SageVLA-A2 architecture](assets/sagevla_a2_model.png)
 
-- **Unified MoT Core:** A Qwen3.5-4B VLM and an 825M flow-matching action expert share full-attention K/V states while running separate Gated DeltaNet layers.
+- **Unified MoT Core:** A Qwen3.5-4B VLM and an 825M flow-matching action expert share full-attention K/V states while running separate Gated DeltaNet layers, pre-trained on ~18k hours of robot demonstrations and ~3M multimodal QA pairs.
 - **Any-to-Any Embodied Reasoning:** Conditioned on visual history (`≤32` frames), optional human demos, task instruction, and multi-view observations, the VLM jointly models text reasoning (`Memory` → `Scene` → `Subtask`), IBQ future images, and FAST action tokens in both forward (FDM) and inverse (IDM) orders.
 - **Fast Continuous Control:** At deployment, the expert integrates a 50-step action chunk directly from the cached prefix (~129 ms on an RTX 5090); text reasoning and future-image imagination are optional at inference.
 
-| [X2Real](https://x2robot.com/en/pages/x2real) Desktop Reasoning | [X2Real](https://x2robot.com/en/pages/x2real) Desktop Manipulation | [X2Real](https://x2robot.com/en/pages/x2real) Mobile | [RoboDojo](https://robodojo-benchmark.com/) (mean) | [WET-OP Bench](https://sage-physicalai.github.io/Wet-OP-Bench-doc/) (all) |
-| :---: | :---: | :---: | :---: | :---: |
-| 68.8 / 77.7 | 52.3 / 59.2 | 76.7 / 87.7 | 26.5 / 32.3 | 26.4 / 53.5 |
-
-<sub>Success rate / progress score (%), evaluated with the benchmark-specific fine-tuned checkpoints below.</sub>
-
 | Model | `robot_type` (`stats.json` key) | Action mode | HuggingFace |
 |-------|---|---|-------------|
-| SageVLA-A2-base | 15 embodiments (see `stats.json`) | `delta` | [![HuggingFace](https://img.shields.io/badge/HuggingFace-Model-blue?logo=huggingface)](https://huggingface.co/InternRobotics/SageVLA-A2-base) |
+| **SageVLA-A2-base** *(Zero-Shot & FT)* | 15 embodiments (incl. `arx_acone`, `arx_lift2`) | `delta` | [![HuggingFace](https://img.shields.io/badge/HuggingFace-Model-blue?logo=huggingface)](https://huggingface.co/InternRobotics/SageVLA-A2-base) |
 | SageVLA-A2-WET-OP | `lift2` (4 cameras) | `delta`, `pad_keys=[state.base, action.base]` | [![HuggingFace](https://img.shields.io/badge/HuggingFace-Model-blue?logo=huggingface)](https://huggingface.co/InternRobotics/SageVLA-A2-WET-OP) |
 | SageVLA-A2-RoboDojo | `unified_robot` | `abs` | [![HuggingFace](https://img.shields.io/badge/HuggingFace-Model-blue?logo=huggingface)](https://huggingface.co/InternRobotics/SageVLA-A2-RoboDojo) |
 | SageVLA-A2-X2Real-Desktop | `x2robot_dreamzero_dual_arm_joint` | `delta` | [![HuggingFace](https://img.shields.io/badge/HuggingFace-Model-blue?logo=huggingface)](https://huggingface.co/InternRobotics/SageVLA-A2-X2Real-Desktop) |
 | SageVLA-A2-X2Real-Mobile | `ex001_mobile_gripper_g` | `abs` | [![HuggingFace](https://img.shields.io/badge/HuggingFace-Model-blue?logo=huggingface)](https://huggingface.co/InternRobotics/SageVLA-A2-X2Real-Mobile) |
 
-<sub>Pass the checkpoint's training `--action-mode` and `--pad-keys` when running evaluation or deployment scripts.</sub>
+<sub>Pass the checkpoint's training `--action-mode` and `--pad-keys` when running evaluation or deployment scripts. Detailed benchmark descriptions and scores are provided on each model card.</sub>
 
 ## TODO
 
 - [x] Release SageVLA-A2 pre-training (DeepSpeed ZeRO-2 + Muon), fine-tuning, and inference code
 - [x] Release RoboTwin 2.0, open-loop, and real-robot (ARX ACone / Lift-2) evaluation entries
 - [x] Release [SageVLA-A2-base](https://huggingface.co/InternRobotics/SageVLA-A2-base) and fine-tuned checkpoints ([WET-OP](https://huggingface.co/InternRobotics/SageVLA-A2-WET-OP), [RoboDojo](https://huggingface.co/InternRobotics/SageVLA-A2-RoboDojo), [X2Real](https://huggingface.co/collections/InternRobotics/sagevla-a2))
-- [ ] Release the zero-shot direct deployment tutorial under [`tutorials/`](tutorials/)
+- [ ] Release the zero-shot direct deployment tutorial for ARX-ACONE & ARX-LIFT2 under [`tutorials/`](tutorials/)
 - [ ] Support SageVLA-A2 evaluation on RoboDojo, X2Real, and WET-OP Bench under [`evaluation/`](evaluation/)
 - [ ] Release fine-tuning scripts for RoboDojo, X2Real, and WET-OP Bench under [`launch/`](launch/)
 
@@ -63,12 +75,12 @@ Tested with **Python 3.11**, **CUDA 12.8**, and **PyTorch 2.10.0**. Follow the [
 - **Fine-tuning (RoboTwin 2.0):** `bash launch/sagevla_a2_finetune_robotwin.sh`.
 - **Fine-tuning (RoboDojo / X2Real / WET-OP Bench):** scripts coming soon under [`launch/`](launch/).
 
-## Evaluation & Deployment
+## Deployment & Evaluation
 
+- **Open-loop check:** [`tests/openloop_sagevla_a2.py`](tests/openloop_sagevla_a2.py) (`--generate Memory Scene Subtask` decodes text reasoning; `--inference-order future_first` saves imagined future views).
+- **Real robot (ARX ACone ROS2 / Lift-2 ROS1):** [`deploy/infer_sagevla_a2.py`](deploy/infer_sagevla_a2.py), supporting zero-shot deployment of `SageVLA-A2-base` as well as fine-tuned checkpoints, with CUDA-graph inference and optional `--pipelined` replanning.
 - **RoboTwin 2.0:** `bash evaluation/RoboTwin/eval_sagevla_a2.sh <checkpoint> outputs/robotwin/sagevla_a2 demo_clean 0` (see [evaluation/RoboTwin/README.md](evaluation/RoboTwin/README.md)).
 - **RoboDojo / X2Real / WET-OP Bench:** SageVLA-A2 entries under [`evaluation/`](evaluation/) coming soon (other existing folders in [`evaluation/`](evaluation/) are for [InternVLA-A1.5](README_InternVLA-A1.5.md)).
-- **Open-loop check:** [`tests/openloop_sagevla_a2.py`](tests/openloop_sagevla_a2.py) (`--generate Memory Scene Subtask` decodes text reasoning; `--inference-order future_first` saves imagined future views).
-- **Real robot (ARX ACone ROS2 / Lift-2 ROS1):** [`deploy/infer_sagevla_a2.py`](deploy/infer_sagevla_a2.py), with CUDA-graph inference and optional `--pipelined` replanning.
 
 ```python
 from lerobot.policies.sagevla_a2 import SageVLAA2Policy
