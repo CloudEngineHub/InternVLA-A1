@@ -6,6 +6,7 @@
 [![Project Page](https://img.shields.io/badge/Website-Project_Page-blue.svg)](https://sage-physicalai.github.io/sagevla-a2/)
 [![Videos](https://img.shields.io/badge/Videos-Demos-orange.svg)](https://sage-physicalai.github.io/sagevla-a2/#zero-shot)
 [![HuggingFace](https://img.shields.io/badge/Models-HuggingFace-blue?logo=huggingface)](https://huggingface.co/collections/InternRobotics/sagevla-a2)
+[![ModelScope](https://img.shields.io/badge/Models-ModelScope-624aff?logo=modelscope)](https://www.modelscope.cn/organization/InternRobotics)
 [![Policy API](https://img.shields.io/badge/API-PAI_Router-teal.svg)](https://pai-router.shlab.org.cn/)
 [![License](https://img.shields.io/badge/License-CC_BY--NC--SA_4.0-lightgrey.svg)](LICENSE)
 
@@ -40,13 +41,13 @@
 - **Any-to-Any Embodied Reasoning:** Conditioned on visual history (`≤32` frames), optional human demos, task instruction, and multi-view observations, the VLM jointly models text reasoning (`Memory` → `Scene` → `Subtask`), IBQ future images, and FAST action tokens in both forward (FDM) and inverse (IDM) orders.
 - **Fast Continuous Control:** At deployment, the expert integrates a 50-step action chunk directly from the cached prefix (~129 ms on an RTX 5090); text reasoning and future-image imagination are optional at inference.
 
-| Model | `robot_type` (`stats.json` key) | Action mode | HuggingFace |
-|-------|---|---|-------------|
-| **SageVLA-A2-base** *(Zero-Shot & FT)* | 15 embodiments (incl. `arx_acone`, `arx_lift2`) | `delta` | [![HuggingFace](https://img.shields.io/badge/HuggingFace-Model-blue?logo=huggingface)](https://huggingface.co/InternRobotics/SageVLA-A2-base) |
-| SageVLA-A2-WET-OP | `lift2` (4 cameras) | `delta`, `pad_keys=[state.base, action.base]` | [![HuggingFace](https://img.shields.io/badge/HuggingFace-Model-blue?logo=huggingface)](https://huggingface.co/InternRobotics/SageVLA-A2-WET-OP) |
-| SageVLA-A2-RoboDojo | `unified_robot` | `abs` | [![HuggingFace](https://img.shields.io/badge/HuggingFace-Model-blue?logo=huggingface)](https://huggingface.co/InternRobotics/SageVLA-A2-RoboDojo) |
-| SageVLA-A2-X2Real-Desktop | `x2robot_dreamzero_dual_arm_joint` | `delta` | [![HuggingFace](https://img.shields.io/badge/HuggingFace-Model-blue?logo=huggingface)](https://huggingface.co/InternRobotics/SageVLA-A2-X2Real-Desktop) |
-| SageVLA-A2-X2Real-Mobile | `ex001_mobile_gripper_g` | `abs` | [![HuggingFace](https://img.shields.io/badge/HuggingFace-Model-blue?logo=huggingface)](https://huggingface.co/InternRobotics/SageVLA-A2-X2Real-Mobile) |
+| Model | `robot_type` (`stats.json` key) | Action mode | HuggingFace | ModelScope |
+|-------|---|---|-------------|------------|
+| **SageVLA-A2-base** *(Zero-Shot & FT)* | 15 embodiments (incl. `arx_acone`, `arx_lift2`) | `delta` | [![HuggingFace](https://img.shields.io/badge/HuggingFace-Model-blue?logo=huggingface)](https://huggingface.co/InternRobotics/SageVLA-A2-base) | [![ModelScope](https://img.shields.io/badge/ModelScope-Model-624aff?logo=modelscope)](https://www.modelscope.cn/models/InternRobotics/SageVLA-A2-base) |
+| SageVLA-A2-WET-OP | `lift2` (4 cameras) | `delta`, `pad_keys=[state.base, action.base]` | [![HuggingFace](https://img.shields.io/badge/HuggingFace-Model-blue?logo=huggingface)](https://huggingface.co/InternRobotics/SageVLA-A2-WET-OP) | [![ModelScope](https://img.shields.io/badge/ModelScope-Model-624aff?logo=modelscope)](https://www.modelscope.cn/models/InternRobotics/SageVLA-A2-WET-OP) |
+| SageVLA-A2-RoboDojo | `unified_robot` | `abs` | [![HuggingFace](https://img.shields.io/badge/HuggingFace-Model-blue?logo=huggingface)](https://huggingface.co/InternRobotics/SageVLA-A2-RoboDojo) | [![ModelScope](https://img.shields.io/badge/ModelScope-Model-624aff?logo=modelscope)](https://www.modelscope.cn/models/InternRobotics/SageVLA-A2-RoboDojo) |
+| SageVLA-A2-X2Real-Desktop | `x2robot_dreamzero_dual_arm_joint` | `delta` | [![HuggingFace](https://img.shields.io/badge/HuggingFace-Model-blue?logo=huggingface)](https://huggingface.co/InternRobotics/SageVLA-A2-X2Real-Desktop) | [![ModelScope](https://img.shields.io/badge/ModelScope-Model-624aff?logo=modelscope)](https://www.modelscope.cn/models/InternRobotics/SageVLA-A2-X2Real-Desktop) |
+| SageVLA-A2-X2Real-Mobile | `ex001_mobile_gripper_g` | `abs` | [![HuggingFace](https://img.shields.io/badge/HuggingFace-Model-blue?logo=huggingface)](https://huggingface.co/InternRobotics/SageVLA-A2-X2Real-Mobile) | [![ModelScope](https://img.shields.io/badge/ModelScope-Model-624aff?logo=modelscope)](https://www.modelscope.cn/models/InternRobotics/SageVLA-A2-X2Real-Mobile) |
 
 <sub>Pass the checkpoint's training `--action-mode` and `--pad-keys` when running evaluation or deployment scripts. Detailed benchmark descriptions and scores are provided on each model card.</sub>
 
