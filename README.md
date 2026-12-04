@@ -6,6 +6,7 @@
 [![Project Page](https://img.shields.io/badge/Website-Project_Page-blue.svg)](https://sage-physicalai.github.io/sagevla-a2/)
 [![Videos](https://img.shields.io/badge/Videos-Demos-orange.svg)](https://sage-physicalai.github.io/sagevla-a2/#zero-shot)
 [![HuggingFace](https://img.shields.io/badge/Models-HuggingFace-blue?logo=huggingface)](https://huggingface.co/collections/InternRobotics/sagevla-a2)
+[![Playground](https://img.shields.io/badge/Playground-HuggingFace_Space-ff9d00?logo=huggingface)](https://huggingface.co/spaces/InternRobotics/SageVLA-A2-Playground)
 [![ModelScope](https://img.shields.io/badge/Models-ModelScope-624aff?logo=modelscope)](https://www.modelscope.cn/organization/InternRobotics)
 [![Policy API](https://img.shields.io/badge/API-PAI_Router-teal.svg)](https://pai-router.shlab.org.cn/)
 [![License](https://img.shields.io/badge/License-CC_BY--NC--SA_4.0-lightgrey.svg)](LICENSE)
@@ -57,6 +58,7 @@
 - [x] Release RoboTwin 2.0, open-loop, and real-robot (ARX ACone / Lift-2) evaluation entries
 - [x] Release [SageVLA-A2-base](https://huggingface.co/InternRobotics/SageVLA-A2-base) and fine-tuned checkpoints ([WET-OP](https://huggingface.co/InternRobotics/SageVLA-A2-WET-OP), [RoboDojo](https://huggingface.co/InternRobotics/SageVLA-A2-RoboDojo), [X2Real](https://huggingface.co/collections/InternRobotics/sagevla-a2))
 - [x] Release the [zero-shot direct deployment tutorial](tutorials/zeroshot_deploy_sagevla_a2.md) for ARX-ACONE & ARX-LIFT2
+- [x] Release the interactive [HuggingFace Playground](https://huggingface.co/spaces/InternRobotics/SageVLA-A2-Playground) for text & multi-view future-camera reasoning
 - [ ] Support SageVLA-A2 evaluation on RoboDojo, X2Real, and WET-OP Bench under [`evaluation/`](evaluation/)
 - [ ] Release fine-tuning scripts for RoboDojo, X2Real, and WET-OP Bench under [`launch/`](launch/)
 
