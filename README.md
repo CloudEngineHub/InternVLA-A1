@@ -2,7 +2,7 @@
 
 ![SageVLA-A2 teaser](assets/sagevla_a2_teaser.png)
 
-[![Paper](https://img.shields.io/badge/Paper-coming_soon-lightgrey.svg)](#)
+[![Paper](https://img.shields.io/badge/Paper-arXiv%3A2612.06090-b31b1b.svg?logo=arxiv&logoColor=white)](https://arxiv.org/abs/2612.06090)
 [![Project Page](https://img.shields.io/badge/Website-Project_Page-blue.svg)](https://sage-physicalai.github.io/sagevla-a2/)
 [![Videos](https://img.shields.io/badge/Videos-Demos-orange.svg)](https://sage-physicalai.github.io/sagevla-a2/#zero-shot)
 [![HuggingFace](https://img.shields.io/badge/Models-HuggingFace-blue?logo=huggingface)](https://huggingface.co/collections/InternRobotics/sagevla-a2)
@@ -105,11 +105,12 @@ actions, future_tokens, language_ids = policy.model.sample_actions(
 Released under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). If our work helps your research, please consider citing:
 
 ```BibTeX
-@misc{sagevla_a2_2026,
-  title        = {SageVLA-A2: Zero-Shot Instruction Following with Unified Autoregressive Reasoning},
-  author       = {Ma, Haoxiang and Jiang, Jiahao and He, Liqun and Xu, Xiaoxu and Zhou, Yuxiang and He, Ziyan and Cao, Jiafei and Peng, Jiaqi and Liu, Hangxu and others},
-  year         = {2026},
-  howpublished = {\url{https://sage-physicalai.github.io/sagevla-a2/}}
+@article{sagevla_a2_2026,
+  title   = {SageVLA-A2: Zero-Shot Instruction Following with Unified Autoregressive Reasoning},
+  author  = {Ma, Haoxiang and Jiang, Jiahao and He, Liqun and Xu, Xiaoxu and Zhou, Yuxiang and He, Ziyan and Cao, Jiafei and Peng, Jiaqi and Liu, Hangxu and Li, Guosheng and Zhaxizhuoma and Zhang, Hongtao and Tang, Yili and Zhou, Yunsong and Tian, Yang and Cai, Junhao and Zhu, Yangkun and Gao, Yuan and Gao, Xing and Zhou, Dongzhan and Zhou, Ming and Shen, Chunhua and Mu, Yao and Zhang, Weinan},
+  journal = {arXiv preprint arXiv:2612.06090},
+  year    = {2026},
+  url     = {https://arxiv.org/abs/2612.06090}
 }
 
 @article{internvla_a15,

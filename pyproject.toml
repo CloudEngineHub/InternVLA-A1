@@ -6,6 +6,7 @@ build-backend = "setuptools.build_meta"
 
 [project.urls]
 homepage = "https://sage-physicalai.github.io/sagevla-a2/"
+paper = "https://arxiv.org/abs/2612.06090"
 source = "https://github.com/Sage-PhysicalAI/SageVLA-A-series"
 issues = "https://github.com/Sage-PhysicalAI/SageVLA-A-series/issues"
 
