@@ -1,0 +1,30 @@
+policy_name: sagevla_a2_x2real_desktop_joint
+
+model:
+  module: evaluation.X2Real.desktop_policy.model
+  class: Model
+  cfg:
+    device: cuda:0
+    control_hz: 30
+
+server:
+  host: 127.0.0.1
+  port: 8001
+  session_mode: exclusive
+  max_requests_per_minute: 10000
+
+metadata:
+  supported_schema_pairs:
+    - observation_schema: bimanual_rgb_joint@1
+      action_schema: bimanual_joint_position@1
+      embodiment_constraints: [ex001_6r@1]
+  protocol: policy_space
+  protocol_version: "2"
+  embodiment: ArtiXon Arm-6A
+  action_mode: joint_position
+  action_type: absolute_joint
+  action_dim: 14
+  physical_action_dim: 14
+  action_horizon: 75
+  gripper_convention: normalized_01
+  recommended_ingest_observation_each_step: true

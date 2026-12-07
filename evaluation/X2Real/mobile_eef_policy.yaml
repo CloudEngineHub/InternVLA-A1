@@ -1,0 +1,17 @@
+name: sagevla_a2_x2real_mobile_eef
+action_mode: ik_eef_abs_wholebody
+implementation:
+  policy_space:
+    policy_name: sagevla_a2_x2real_mobile_eef
+    endpoint: "ws://127.0.0.1:8002"
+    timeout_ms: 300000
+    action_type: ex001_wholebody_policy_wire
+    action_horizon: 25
+    ingest_observation_each_step: true
+    stateless_per_request: false
+    instruction: ""
+client:
+  chunk_executor:
+    per_env_independent:
+      execute_horizon: 15
+      refill_threshold: 1
