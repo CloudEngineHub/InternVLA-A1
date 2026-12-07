@@ -9,6 +9,7 @@
 [![Playground](https://img.shields.io/badge/Playground-HuggingFace_Space-ff9d00?logo=huggingface)](https://huggingface.co/spaces/InternRobotics/SageVLA-A2-Playground)
 [![ModelScope](https://img.shields.io/badge/Models-ModelScope-624aff?logo=modelscope)](https://www.modelscope.cn/organization/InternRobotics)
 [![Policy API](https://img.shields.io/badge/API-PAI_Router-teal.svg)](https://pai-router.shlab.org.cn/)
+[![WeChat](https://img.shields.io/badge/WeChat-Discussion_Group-07C160?logo=wechat&logoColor=white)](#contact--acknowledgments)
 [![License](https://img.shields.io/badge/License-CC_BY--NC--SA_4.0-lightgrey.svg)](LICENSE)
 
 > [!NOTE]
@@ -135,6 +136,10 @@ Released under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4
 
 ## Contact & Acknowledgments
 
-Questions or issues: please open a [GitHub Issue](https://github.com/Sage-PhysicalAI/SageVLA-A-series/issues) or email mahaoxiang@pjlab.org.cn.
+For questions, feedback, or discussion, feel free to open a [GitHub Issue](https://github.com/Sage-PhysicalAI/SageVLA-A-series/issues), email [mahaoxiang@pjlab.org.cn](mailto:mahaoxiang@pjlab.org.cn), or scan the WeChat QR code below to join our discussion group:
+
+<p align="left">
+  <img src="assets/wechat_group_qr.png" alt="SageVLA-A2 WeChat Discussion Group QR Code" width="180" />
+</p>
 
 Built upon [LeRobot](https://github.com/huggingface/lerobot), [openpi](https://github.com/Physical-Intelligence/openpi), [InternVLA-A1](https://github.com/InternRobotics/InternVLA-A1), [Qwen3.5](https://github.com/QwenLM/Qwen3), [FAST](https://huggingface.co/physical-intelligence/fast), [IBQ](https://github.com/TencentARC/SEED-Voken), and [Wan2.2](https://github.com/Wan-Video/Wan2.2).
