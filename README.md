@@ -76,14 +76,16 @@ Tested with **Python 3.11**, **CUDA 12.8**, and **PyTorch 2.10.0**. Follow the [
 - **Pre-training:** `bash launch/sagevla_a2_pretrain.sh` — trains `sagevla_a2` on `configs/dataset_list_pretrain_a2.txt` with `configs/weight_rules_pretrain_a2.yaml`, DeepSpeed ZeRO-2, and Muon (see [Pre-training Tutorial](tutorials/pretrain_sagevla_a2.md)).
 - **Fine-tuning (custom LeRobot dataset):** `bash launch/sagevla_a2_finetune.sh v30/my_task delta true` (see [Fine-tuning Tutorial](tutorials/finetune_sagevla_a2.md) and [LeRobot v2.1 Conversion](tutorials/finetune_on_lerobot_v21_dataset.md)).
 - **Fine-tuning (RoboTwin 2.0):** `bash launch/sagevla_a2_finetune_robotwin.sh`.
-- **Fine-tuning (RoboDojo / X2Real / WET-OP Bench):** scripts coming soon under [`launch/`](launch/).
+- **Fine-tuning (X2Real):** `bash launch/sagevla_a2_finetune_x2real_desktop.sh` (Desktop joint `delta`) and `bash launch/sagevla_a2_finetune_x2real_mobile.sh` (Mobile EEF `abs`).
+- **Fine-tuning (RoboDojo / WET-OP Bench):** scripts coming soon under [`launch/`](launch/).
 
 ## Deployment & Evaluation
 
 - **Open-loop check:** [`tests/openloop_sagevla_a2.py`](tests/openloop_sagevla_a2.py) (`--generate Memory Scene Subtask` decodes text reasoning; `--inference-order future_first` saves imagined future views).
 - **Real robot (ARX ACone ROS2 / Lift-2 ROS1):** [`deploy/infer_sagevla_a2.py`](deploy/infer_sagevla_a2.py) — supports `--reasoning-mode {text,text_image,none}` (`text` by default), CUDA-graph inference, and optional `--pipelined` replanning (see the **[Zero-Shot Deployment Tutorial](tutorials/zeroshot_deploy_sagevla_a2.md)**).
 - **RoboTwin 2.0:** `bash evaluation/RoboTwin/eval_sagevla_a2.sh <checkpoint> outputs/robotwin/sagevla_a2 demo_clean 0` (see [evaluation/RoboTwin/README.md](evaluation/RoboTwin/README.md)).
-- **RoboDojo / X2Real / WET-OP Bench:** SageVLA-A2 entries under [`evaluation/`](evaluation/) coming soon (other existing folders in [`evaluation/`](evaluation/) are for [InternVLA-A1.5](README_InternVLA-A1.5.md)).
+- **X2Real:** Desktop (`serve_desktop.sh` / `eval_desktop_full.py`) and Mobile (`serve_mobile.sh` / `eval_mobile_full.py`) Policy Space v2 evaluation entries (see [evaluation/X2Real/README.md](evaluation/X2Real/README.md)).
+- **RoboDojo / WET-OP Bench:** SageVLA-A2 entries under [`evaluation/`](evaluation/) coming soon (other existing folders in [`evaluation/`](evaluation/) are for [InternVLA-A1.5](README_InternVLA-A1.5.md)).
 
 ```python
 from lerobot.policies.sagevla_a2 import SageVLAA2Policy

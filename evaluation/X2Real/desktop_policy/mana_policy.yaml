@@ -1,0 +1,20 @@
+name: sagevla_a2_x2real_desktop_joint
+action_mode: joint_position
+implementation:
+  policy_space:
+    policy_name: sagevla_a2_x2real_desktop_joint
+    endpoint: "ws://127.0.0.1:8001"
+    timeout_ms: 300000
+    action_type: absolute_joint
+    action_horizon: 75
+    ingest_observation_each_step: true
+    instruction: ""
+    require_schema_negotiation: true
+    observation_schema: bimanual_rgb_joint@1
+    action_schema: bimanual_joint_position@1
+    embodiment_schema: ex001_6r@1
+client:
+  chunk_executor:
+    per_env_independent:
+      execute_horizon: 45
+      refill_threshold: 1
